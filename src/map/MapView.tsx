@@ -1,0 +1,137 @@
+import { useEffect, useRef } from 'react';
+import { Map as MlMap, NavigationControl, Popup, ScaleControl, setWorkerUrl, type StyleSpecification } from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import { getState, setState, subscribe, tuneRig, type LayerStatus, type State } from '../store.ts';
+import { SLOTS, clickable } from './kit.ts';
+import { LAYERS, type LayerDef } from './layers.ts';
+
+setWorkerUrl(workerUrl);
+const style: StyleSpecification = {
+  version: 8,
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  sources: {
+    land: { type: 'geojson', data: '/geo/ne_50m_land.json', attribution: 'Natural Earth' },
+    lakes: { type: 'geojson', data: '/geo/ne_50m_lakes.json' },
+    earth: { type: 'raster', tiles: ['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg'], tileSize: 256, maxzoom: 8, attribution: 'NASA GIBS' },
+    streets: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: '© OpenStreetMap contributors' },
+  },
+  layers: [
+    { id: 'sea', type: 'background', paint: { 'background-color': '#17212b' } },
+    { id: 'base-land', type: 'fill', source: 'land', paint: { 'fill-color': '#35414d' } },
+    { id: 'base-coast', type: 'line', source: 'land', paint: { 'line-color': '#5f6e7d', 'line-width': 0.7 } },
+    { id: 'base-lakes', type: 'fill', source: 'lakes', paint: { 'fill-color': '#17212b' } },
+    { id: 'base-earth', type: 'raster', source: 'earth', layout: { visibility: 'none' } },
+    { id: 'base-streets', type: 'raster', source: 'streets', layout: { visibility: 'none' }, paint: { 'raster-saturation': -0.5, 'raster-brightness-max': 0.8 } },
+    // Invisible markers that keep imagery under lines and lines under points.
+    ...SLOTS.map((s) => ({ id: 'slot-' + s, type: 'background' as const, layout: { visibility: 'none' as const } })),
+  ],
+};
+
+type Live = { def: LayerDef; handle: ReturnType<LayerDef['make']>; timers: number[]; run: () => void };
+class Manager {
+  live = new Map<string, Live>();
+  map: MlMap;
+  constructor(map: MlMap) { this.map = map; }
+  status(id: string, s: LayerStatus) { setState({ status: { ...getState().status, [id]: s } }); }
+  add(def: LayerDef) {
+    const handle = def.make(this.map, def.id);
+    let seq = 0;
+    const run = async () => {
+      const mine = ++seq;
+      const current = () => mine === seq && this.live.get(def.id)?.handle === handle;
+      if (!['ok', 'empty'].includes(getState().status[def.id]?.state)) this.status(def.id, { state: 'loading' });
+      try {
+        const r = await handle.update();
+        if (current()) this.status(def.id, r === 0 ? { state: 'empty' } : { state: 'ok', note: typeof r === 'number' ? r.toLocaleString() : (r ?? undefined) });
+      } catch (e: any) { if (current()) this.status(def.id, { state: 'error', note: e.message }); }
+    };
+    const timers: number[] = [];
+    if (def.every) timers.push(window.setInterval(() => { if (!document.hidden) run(); }, def.every * 1000));
+    if (def.tickMs && handle.tick) timers.push(window.setInterval(() => { if (!document.hidden) handle.tick!(Date.now()); }, def.tickMs));
+    this.live.set(def.id, { def, handle, timers, run });
+    run();
+  }
+  drop(id: string) {
+    const l = this.live.get(id);
+    if (!l) return;
+    this.live.delete(id);
+    l.timers.forEach(clearInterval);
+    l.handle.remove();
+    const { [id]: _, ...rest } = getState().status;
+    setState({ status: rest });
+  }
+  sync(s: State, prev: State | null) {
+    const moved = !!prev && prev.station !== s.station;
+    for (const def of LAYERS) {
+      const want = !!s.layers[def.id];
+      const have = this.live.get(def.id);
+      if (want && !have) this.add(def);
+      else if (!want && have) this.drop(def.id);
+      else if (have && prev) {
+        const base = def.id === 'night' && (s.base !== prev.base || s.wall !== prev.wall);
+        const heard = def.id === 'decodes' && s.decodes !== prev.decodes;
+        if (moved || base || heard || def.uses?.some((x) => s[x] !== prev[x])) have.run();
+      }
+      if (want && prev && s.opacity[def.id] !== prev.opacity[def.id] && this.map.getLayer(def.id)) this.map.setPaintProperty(def.id, 'raster-opacity', s.opacity[def.id]);
+    }
+  }
+}
+function planeIcon(): ImageData {
+  const c = document.createElement('canvas');
+  c.width = c.height = 40;
+  const x = c.getContext('2d')!;
+  x.fill(new Path2D('M20 3c2 0 3 3 3 6v6l14 9v4l-14-4v7l4 3v3l-7-2-7 2v-3l4-3v-7L3 28v-4l14-9V9c0-3 1-6 3-6z'));
+  return x.getImageData(0, 0, 40, 40);
+}
+function popupBody(p: Record<string, any>): HTMLElement {
+  // Feed text is untrusted, so it is only ever inserted as text.
+  const el = document.createElement('div');
+  const add = <K extends keyof HTMLElementTagNameMap>(tag: K, text: string) => { const n = document.createElement(tag); n.textContent = text; el.append(n); return n; };
+  add('strong', String(p.t));
+  for (const l of String(p.d ?? '').split('\n')) if (l) add('div', l);
+  if (typeof p.u === 'string' && /^https?:/i.test(p.u)) { const a = add('a', 'More details'); a.href = p.u; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+  const s = getState();
+  if (p.mhz && s.station?.integrations.rigctld.allowTune && s.equipment.rig?.state === 'connected') add('button', 'Tune radio').onclick = () => tuneRig(Number(p.mhz), p.mode);
+  return el;
+}
+export let theMap: MlMap | null = null;
+
+export function MapView() {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const map = new MlMap({ container: box.current!, style, center: [getState().station!.lon, 25], zoom: 1.6, attributionControl: { compact: true }, maxPitch: 0 });
+    theMap = map;
+    map.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
+    map.addControl(new ScaleControl({ unit: 'imperial' }), 'bottom-right');
+    const mgr = new Manager(map);
+    let prev: State | null = null;
+    let off = () => {};
+    const apply = () => {
+      const s = getState();
+      const p = prev;
+      if (s === p) return;
+      prev = s;
+      if (!p || s.base !== p.base || s.wall !== p.wall) {
+        const base = s.wall ? 'earth' : s.base;
+        for (const l of ['base-land', 'base-coast', 'base-lakes']) map.setLayoutProperty(l, 'visibility', base === 'dark' ? 'visible' : 'none');
+        for (const l of ['earth', 'streets']) map.setLayoutProperty('base-' + l, 'visibility', base === l ? 'visible' : 'none');
+      }
+      if (!p || s.globe !== p.globe || s.wall !== p.wall) map.setProjection({ type: s.globe && !s.wall ? 'globe' : 'mercator' });
+      mgr.sync(s, p);
+    };
+    map.on('load', () => { map.addImage('plane', planeIcon(), { sdf: true }); apply(); off = subscribe(apply); });
+    map.on('moveend', () => { for (const l of mgr.live.values()) if (l.def.onMove) l.run(); });
+    const hits = (area: any) => { const layers = [...clickable].filter((l) => map.getLayer(l)); return layers.length ? map.queryRenderedFeatures(area, { layers }) : []; };
+    map.on('click', (e) => {
+      const { x, y } = e.point;
+      const f = hits([[x - 4, y - 4], [x + 4, y + 4]])[0];
+      if (f?.properties.t) new Popup({ maxWidth: '300px' }).setLngLat(e.lngLat).setDOMContent(popupBody(f.properties)).addTo(map);
+    });
+    map.on('mousemove', (e) => { map.getCanvas().style.cursor = hits(e.point).length ? 'pointer' : ''; });
+    const ro = new ResizeObserver(() => map.resize());
+    ro.observe(box.current!);
+    return () => { off(); ro.disconnect(); for (const id of [...mgr.live.keys()]) mgr.drop(id); theMap = null; map.remove(); };
+  }, []);
+  return <div ref={box} className="map" />;
+}

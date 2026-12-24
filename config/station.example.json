@@ -1,0 +1,70 @@
+{
+  "callsign": "N0CALL",
+  "lat": 39.8,
+  "lon": -98.6,
+  "place": "Example station",
+  "radios": [
+    {
+      "id": "hf",
+      "name": "100 W HF transceiver",
+      "bands": "160m-6m",
+      "powerW": 100,
+      "control": "Hamlib rigctld"
+    },
+    {
+      "id": "vhf",
+      "name": "50 W dual-band mobile",
+      "bands": "2m / 70cm",
+      "powerW": 50
+    }
+  ],
+  "antennas": [
+    {
+      "id": "wire",
+      "name": "Sloping wire",
+      "type": "wire",
+      "use": "hf",
+      "heightM": 9,
+      "endHeightM": 12,
+      "azimuthDeg": 0,
+      "gainDbi": 1,
+      "lossDb": 2
+    },
+    {
+      "id": "collinear",
+      "name": "Dual-band collinear",
+      "type": "collinear",
+      "use": "vhf",
+      "heightM": 10,
+      "gainDbi": 6.5,
+      "gainDbi70cm": 9,
+      "lossDb": 2
+    }
+  ],
+  "notify": {
+    "satellites": [
+      "ISS (ZARYA)",
+      "SAUDISAT 1C (SO-50)",
+      "RS-44 & BREEZE-KM R/B"
+    ],
+    "minElevation": 15,
+    "leadMinutes": 10
+  },
+  "integrations": {
+    "rigctld": {
+      "enabled": false,
+      "host": "127.0.0.1",
+      "port": 4532,
+      "allowTune": false
+    },
+    "wsjtx": {
+      "enabled": false,
+      "port": 2237
+    },
+    "meshcore": {
+      "enabled": false,
+      "transport": "serial",
+      "path": "COM5"
+    }
+  }
+}

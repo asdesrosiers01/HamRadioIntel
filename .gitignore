@@ -1,0 +1,9 @@
+node_modules/
+dist/
+data/
+# Your station: callsign, location and logbook stay on your machine
+config/station.local.json
+*.adi
+*.adif
+.env*
+*.log
