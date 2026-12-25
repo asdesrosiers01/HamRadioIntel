@@ -5,7 +5,7 @@ import path from 'node:path';
 import { SECTIONS } from '../shared/features/index.ts';
 import { parseSection, type Values } from '../shared/sections.ts';
 import type { Antenna, Radio, Station, StationBasics as Basics } from '../shared/types.ts';
-import { atomicWrite } from './cache.ts';
+import { atomicWrite, parsePrivate } from './cache.ts';
 
 const LOCAL = path.resolve(process.env.HRI_CONFIG ?? 'config/station.local.json');
 const EXAMPLE = path.resolve('config/station.example.json');
@@ -32,7 +32,8 @@ export const section = <T = Values>(id: string): T => {
 
 /**
  * Emits 'change' with a Set of what changed: callsign, location, radios, antennas, notify, rigctld, wsjtx,
- * meshcore, or section:<id>.
+ * meshcore, section:<id> and also section:<id>.<field>, or configured when the station was entered for the
+ * first time.
  */
 export const changes = new EventEmitter();
 changes.setMaxListeners(50);
@@ -76,7 +77,7 @@ export function parseStation(raw: any): Basics {
     },
     integrations: {
       rigctld: { enabled: !!it.rigctld?.enabled, host: str(it.rigctld?.host ?? '127.0.0.1', 'Rig host'), port: port(it.rigctld?.port, 4532), allowTune: !!it.rigctld?.allowTune },
-      wsjtx: { enabled: !!it.wsjtx?.enabled, port: port(it.wsjtx?.port, 2237), multicast: it.wsjtx?.multicast ? str(it.wsjtx.multicast, 'Multicast group') : undefined },
+      wsjtx: { enabled: !!it.wsjtx?.enabled, port: port(it.wsjtx?.port, 2237), multicast: it.wsjtx?.multicast ? str(it.wsjtx.multicast, 'Multicast group') : undefined, otherComputers: !!it.wsjtx?.otherComputers },
       meshcore: {
         enabled: !!it.meshcore?.enabled, transport: it.meshcore?.transport === 'tcp' ? 'tcp' : 'serial',
         path: it.meshcore?.path ? str(it.meshcore.path, 'Serial port') : undefined,
@@ -105,7 +106,7 @@ export async function loadConfig() {
   fileWarning = '';
   let raw: any;
   try {
-    raw = JSON.parse(await readFile(LOCAL, 'utf8'));
+    raw = parsePrivate(await readFile(LOCAL, 'utf8'));
     if (!isObject(raw)) throw new Error('it holds no settings');
     // Sections can be saved before the station itself is entered.
     const early = raw.callsign === undefined && raw.lat === undefined && raw.lon === undefined && isObject(raw.settings);
@@ -149,14 +150,14 @@ async function store(basics: Basics | null, settings: Record<string, any>) {
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-function replaceCurrent(next: Station) {
+function replaceCurrent(next: Station, first = false) {
   const old = current;
-  const keys = new Set<string>();
+  const keys = new Set<string>(first ? ['configured'] : []);
   if (old.callsign !== next.callsign) keys.add('callsign');
   if (old.lat !== next.lat || old.lon !== next.lon) keys.add('location');
   for (const k of ['radios', 'antennas', 'notify'] as const) if (!same(old[k], next[k])) keys.add(k);
   for (const k of ['rigctld', 'wsjtx', 'meshcore'] as const) if (!same(old.integrations[k], next.integrations[k])) keys.add(k);
-  for (const s of SECTIONS) if (!same(old.settings[s.id], next.settings[s.id])) keys.add('section:' + s.id);
+  for (const s of SECTIONS) for (const f of s.fields) if (!same(old.settings[s.id][f.key], next.settings[s.id][f.key])) keys.add('section:' + s.id).add('section:' + s.id + '.' + f.key);
   current = next;
   if (keys.size) changes.emit('change', keys);
 }
@@ -180,8 +181,9 @@ export const saveConfig = (raw: unknown): Promise<Station> => inTurn(async () =>
   for (const [name, v] of [['radios', merged.radios], ['antennas', merged.antennas], ['satellites', merged.notify.satellites]] as const) if (Array.isArray(v) && v.length > 30) throw new Error('At most 30 ' + name + ' can be saved');
   const next = parseStation(merged);
   await store(next, isObject(onDisk?.settings) ? onDisk.settings : {});
+  const first = !configured;
   configured = true;
-  replaceCurrent({ ...next, settings: kept });
+  replaceCurrent({ ...next, settings: kept }, first);
   return current;
 });
 

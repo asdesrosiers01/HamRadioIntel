@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { fromGrid, toGrid } from '../../shared/geo.ts';
 import type { Antenna, StationBasics as Station } from '../../shared/types.ts';
 import { getMap } from '../map/current.ts';
-import { api, saveStation, send, setState, toast, useStore } from '../store.ts';
+import { api, edits, saveStation, send, setState, toast, useStore } from '../store.ts';
 
 const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="field"><span>{label}</span>{children}</label>;
 function Num({ label, value, onChange, optional }: { label: string; value: number | undefined; onChange: (v: number | undefined) => void; optional?: boolean }) {
@@ -16,6 +16,8 @@ export function StationForm() {
   const saved = useStore((s) => s.station)!;
   const configured = useStore((s) => s.configured);
   const [s, set] = useState<Station>(() => structuredClone(saved));
+  /** What the form started from. Only what differs from it is sent, so a change saved elsewhere is not undone. */
+  const [base, setBase] = useState(s);
   const [grid, setGrid] = useState(toGrid(saved.lat, saved.lon));
   const [rev, setRev] = useState(0);
   const [msg, setMsg] = useState('');
@@ -26,7 +28,8 @@ export function StationForm() {
   const save = async () => {
     // notify belongs to the Sky tab. Left out, it keeps its saved value.
     const { notify, ...mine } = s;
-    try { await saveStation({ ...mine, place: mine.place ?? '' }); setMsg('Saved.'); } catch (e: any) { setMsg(e.message); }
+    const all = { ...mine, place: mine.place ?? '' };
+    try { await saveStation(configured ? edits({ ...base, place: base.place ?? '' }, all) : all); setBase(s); setMsg('Saved.'); } catch (e: any) { setMsg(e.message); }
   };
   const importLog = async (f?: File) => {
     if (!f) return;
@@ -92,7 +95,8 @@ export function StationForm() {
         {I.rigctld.enabled ? <><div className="two"><Field label="Host"><input value={I.rigctld.host} onChange={(e) => link('rigctld', { host: e.target.value })} /></Field><Num label="Port" value={I.rigctld.port} onChange={(v) => link('rigctld', { port: v as number })} /></div>
           <label className="check"><input type="checkbox" checked={I.rigctld.allowTune} onChange={(e) => link('rigctld', { allowTune: e.target.checked })} />Let me tune the radio from spots</label></> : null}</fieldset>
       <fieldset><label className="check"><input type="checkbox" checked={I.wsjtx.enabled} onChange={(e) => link('wsjtx', { enabled: e.target.checked })} />WSJT-X decodes</label>
-        {I.wsjtx.enabled ? <div className="two"><Num label="UDP port" value={I.wsjtx.port} onChange={(v) => link('wsjtx', { port: v as number })} /><Field label="Multicast group (optional)"><input value={I.wsjtx.multicast ?? ''} onChange={(e) => link('wsjtx', { multicast: e.target.value || undefined })} /></Field></div> : null}</fieldset>
+        {I.wsjtx.enabled ? <div className="two"><Num label="UDP port" value={I.wsjtx.port} onChange={(v) => link('wsjtx', { port: v as number })} /><Field label="Multicast group (optional)"><input value={I.wsjtx.multicast ?? ''} onChange={(e) => link('wsjtx', { multicast: e.target.value || undefined })} /></Field></div> : null}
+        {I.wsjtx.enabled && I.wsjtx.multicast ? <label className="check"><input type="checkbox" checked={!!I.wsjtx.otherComputers} onChange={(e) => link('wsjtx', { otherComputers: e.target.checked })} />Also accept WSJT-X on other computers. Any device on your network can then add contacts.</label> : null}</fieldset>
       <fieldset><label className="check"><input type="checkbox" checked={I.meshcore.enabled} onChange={(e) => link('meshcore', { enabled: e.target.checked })} />MeshCore companion radio</label>
         {I.meshcore.enabled ? <div className="two"><Field label="Connection"><select value={I.meshcore.transport} onChange={(e) => link('meshcore', { transport: e.target.value as 'serial' | 'tcp' })}><option value="serial">USB</option><option value="tcp">Wi-Fi</option></select></Field>
           {I.meshcore.transport === 'serial' ? <Field label="Serial port"><input placeholder="COM5" value={I.meshcore.path ?? ''} onChange={(e) => link('meshcore', { path: e.target.value })} /></Field>

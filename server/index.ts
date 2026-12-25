@@ -102,7 +102,7 @@ post('rig/tune', async (q) => {
   try { return { ok: true, note: await tune(Number(mhz), mode ? String(mode) : undefined, info ? String(info).slice(0, 200) : undefined) }; } catch (e: any) { throw new HttpError(409, e.message); }
 });
 
-const host = createHost(FEATURES);
+const host = createHost(FEATURES, isConfigured);
 const notices = createRunner({
   rules: [...BUILT_IN_RULES, ...host.rules()], settings: () => section<AlertSettings>('alerts'), lastPageAt, push,
   notReady: () => (isConfigured() ? null : 'Enter your station under Setup first'),

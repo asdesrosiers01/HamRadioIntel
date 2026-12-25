@@ -3,7 +3,7 @@ import { Map as MlMap, NavigationControl, Popup, ScaleControl, setWorkerUrl, typ
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { tuneCheck } from '../features/privileges/TuneButton.tsx';
-import { getState, setState, subscribe, tuneRig, type LayerStatus, type State } from '../store.ts';
+import { getState, onLive, setState, subscribe, tuneRig, type LayerStatus, type State } from '../store.ts';
 import { setMap } from './current.ts';
 import { SLOTS, clickable } from './kit.ts';
 import { LAYERS, type LayerDef } from './layers.ts';
@@ -30,7 +30,7 @@ const style: StyleSpecification = {
   ],
 };
 
-type Live = { def: LayerDef; handle: ReturnType<LayerDef['make']>; timers: number[]; run: () => void };
+type Live = { def: LayerDef; handle: ReturnType<LayerDef['make']>; timers: number[]; run: () => void; deafen: () => void };
 class Manager {
   live = new Map<string, Live>();
   map: MlMap;
@@ -56,7 +56,11 @@ class Manager {
     const timers: number[] = [];
     if (def.every) timers.push(window.setInterval(() => { if (!document.hidden) run(); }, def.every * 1000));
     if (def.tickMs && handle.tick) timers.push(window.setInterval(() => { if (!document.hidden) try { handle.tick!(Date.now()); } catch (e: any) { this.status(def.id, { state: 'error', note: String(e?.message ?? e) }); } }, def.tickMs));
-    this.live.set(def.id, { def, handle, timers, run });
+    let due = 0;
+    const later = () => { due ||= window.setTimeout(() => { due = 0; run(); }, 1000); };
+    // Events missed while the stream was down are made good when it opens again.
+    const ends = def.events?.length ? [...def.events, 'open'].map((e) => onLive(e, later)) : [];
+    this.live.set(def.id, { def, handle, timers, run, deafen: () => { ends.forEach((end) => end()); clearTimeout(due); } });
     run();
   }
   drop(id: string) {
@@ -64,6 +68,7 @@ class Manager {
     if (!l) return;
     this.live.delete(id);
     l.timers.forEach(clearInterval);
+    l.deafen();
     try { l.handle.remove(); } catch (e) { console.error('Layer ' + id + ' was not removed cleanly', e); }
     const { [id]: _, ...rest } = getState().status;
     setState({ status: rest });
@@ -77,8 +82,7 @@ class Manager {
       else if (!want && have) this.drop(def.id);
       else if (have && prev) {
         const base = def.id === 'night' && (s.base !== prev.base || s.wall !== prev.wall);
-        const heard = def.id === 'decodes' && s.decodes !== prev.decodes;
-        if (moved || base || heard || def.uses?.some((x) => s[x] !== prev[x]) || def.sections?.some((x) => s.settings[x] !== prev.settings[x])) have.run();
+        if (moved || base || def.uses?.some((x) => s[x] !== prev[x]) || def.sections?.some((x) => s.settings[x] !== prev.settings[x])) have.run();
       }
       if (want && prev && s.opacity[def.id] !== prev.opacity[def.id] && this.map.getLayer(def.id)) this.map.setPaintProperty(def.id, 'raster-opacity', s.opacity[def.id]);
     }

@@ -27,11 +27,20 @@
 | Guide | `docs/<id>.md` |
 | Data that ships with the program | `reference/` |
 
+Rules that are easy to miss:
+
+- A feature starts only after the owner has entered a station. Its routes answer before that.
+- A feature restarts when a setting it names changes. Name single fields, such as `aprs.host`, if it holds a connection.
+- A feature can have several settings sections, each with its own group under Setup.
+- Panels get live events with `onLive` from `src/store.ts`, layers with `events`. All share one stream.
+- `exchange.aprsBalloons` says whether APRS could listen. An empty list alone does not mean "no balloons".
+
 The contracts are described where they are defined: `shared/sections.ts`, `shared/notices.ts`, `server/core/`, `server/adif.ts`, `src/features/types.ts` and `test/helpers.ts`.
 
 A test checks these rules:
 
 - `shared/` imports nothing from the server or the page.
+- No two features use the same layer id, alert kind, address or panel title.
 - `server/core` and `server/notices` import no feature.
 - A feature uses another only through `server/core/exchange.ts`, `shared/privileges.ts` or the Tune button.
 

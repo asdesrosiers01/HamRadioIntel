@@ -19,8 +19,16 @@ export type BalloonFix = {
   id: string; lat: number; lon: number; altM: number | null; climbMs: number | null; time: number;
   strength: 'likely' | 'possible'; heard: 'radio' | 'internet'; comment: string;
 };
-/** Functions that one feature provides and another reads. The provider replaces the default. */
-export const exchange: { aprsBalloons: () => BalloonFix[] } = { aprsBalloons: () => [] };
+/**
+ * No balloons and "could not listen" must not look the same, so the state comes with the list:
+ * ok       every APRS source that is turned on is connected, and has been long enough to hear a balloon
+ * unknown  turned on, but one of them is not connected, or only just is
+ * off      turned off, or not there at all
+ * fixes holds what was heard so far in every state. reason is for the user, and empty when ok.
+ */
+export type BalloonReport = { state: 'ok' | 'unknown' | 'off'; reason: string; fixes: BalloonFix[] };
+/** Functions that one feature provides and another reads. The provider replaces the default when its module loads. */
+export const exchange: { aprsBalloons: () => BalloonReport } = { aprsBalloons: () => ({ state: 'off', reason: 'APRS is not available', fixes: [] }) };
 
 let pages = 0;
 let last = 0;

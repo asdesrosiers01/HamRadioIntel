@@ -1,6 +1,10 @@
 // Runs the real server against simulated radios. No Internet needed.
 import assert from 'node:assert/strict';
+import { access, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { ownAddress } from '../server/links/wsjtx.ts';
 import { fakeMesh, fakeRig, freeUdp, startServer, until, sendUdp, wsjtxPacket, wsjtxText, type TestServer } from './helpers.ts';
 
 let s: TestServer;
@@ -42,6 +46,41 @@ test('logs a contact broadcast by WSJT-X', async () => {
   assert.deepEqual([q.call, q.grid, q.sources], ['W1AW', 'FN31', { wsjtx: '' }]);
   assert.equal((await s.get('equipment')).wsjtx.state, 'connected');
 });
+test('a contact from the air never confirms anything', async () => {
+  const contact = '<CALL:4>W1AW<QSO_DATE:8>20240102<TIME_ON:6>030400<BAND:3>20m<MODE:3>FT8<STATE:2>CT<LOTW_QSL_RCVD:1>Y<CREDIT_GRANTED:9>DXCC:CARD<EOR>';
+  await sendUdp(udp, wsjtxPacket(12, wsjtxText('<PROGRAMID:16>LoTW qslcards.ph<EOH><DXCC:3>291<BAND:3>20m<EOR>')));
+  await sendUdp(udp, wsjtxPacket(12, wsjtxText('<EOH>' + contact)));
+  await until('the merge', async () => (await s.get('log'))[0].state === 'CT');
+  const all = await s.get('log');
+  assert.deepEqual([all.length, all[0].confirmed], [1, []]);
+  await assert.rejects(access(path.join(s.dir, 'data', 'credits.json')));
+});
+test('WSJT-X on another computer is told apart from this one', () => {
+  for (const list of Object.values(os.networkInterfaces())) for (const i of list ?? []) assert.ok(ownAddress(i.address), i.family);
+  assert.deepEqual([ownAddress('127.0.0.1'), ownAddress('192.0.2.1'), ownAddress('')], [true, false, false]);
+});
+test('a contact that could not be saved stays on show, and open pages are told', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'hri-'));
+  await mkdir(path.join(dir, 'data'));
+  await writeFile(path.join(dir, 'data', 'log.json'), '[{"call":');
+  const port = await freeUdp();
+  const x = await startServer({ dir, integrations: { wsjtx: { enabled: true, port } } });
+  try {
+    const page = await x.live();
+    await sendUdp(port, wsjtxPacket(12, wsjtxText('<EOH><CALL:4>W1AW<QSO_DATE:8>20240102<TIME_ON:6>030400<BAND:3>20m<MODE:3>FT8<EOR>')));
+    await until('the message', () => page.named('log').length === 1);
+    const lost = /A contact was not saved at \d\d:\d\d: The saved logbook could not be read/;
+    assert.match(page.named('log')[0].error, lost);
+    const hz = Buffer.alloc(8);
+    hz.writeBigUInt64BE(14074000n);
+    await sendUdp(port, wsjtxPacket(1, hz, wsjtxText('FT8'), wsjtxText(''), wsjtxText(''), wsjtxText('FT8'), Buffer.from([0, 0])));
+    await until('the status', async () => (await x.get('equipment')).wsjtx.mhz === 14.074);
+    const { state, detail } = (await x.get('equipment')).wsjtx;
+    assert.equal(state, 'connected');
+    assert.match(detail, lost);
+    assert.match(x.output(), /WSJT-X: A contact was not saved/);
+  } finally { await x.stop(); }
+});
 test('every link is listed with its state', async () => {
   const names = (await s.get('equipment')).links.map((l: any) => l.name);
   for (const n of ['HF radio', 'WSJT-X', 'MeshCore']) assert.ok(names.includes(n), n);
@@ -55,6 +94,15 @@ test('refuses other hosts, other origins, form posts and writes without the page
   assert.equal((await s.raw('POST', 'rig/tune', json, body)).status, 403);
   assert.equal((await s.raw('GET', 'geo/constructor', { Host: '127.0.0.1' })).status, 404);
   assert.equal((await s.raw('POST', 'log', { ...json, 'X-HRI': '1' }, '{bad')).status, 400);
+});
+test('data and live streams are not given to pages of other sites', async () => {
+  const from = (p: string, h: Record<string, string>) => s.raw('GET', p, h).then((r) => r.status);
+  for (const h of [{ 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' }, { Origin: 'https://evil.example' }, { Origin: 'null' }] as Record<string, string>[]) {
+    assert.deepEqual([await from('config', h), await from('/API/config', h), (await s.live(h)).status], [403, 403, 403], JSON.stringify(h));
+  }
+  const mine: Record<string, string>[] = [{}, { 'Sec-Fetch-Site': 'same-origin' }, { 'Sec-Fetch-Site': 'none' }, { Origin: 'http://127.0.0.1:' + s.port }];
+  for (const h of mine) { const page = await s.live(h); assert.deepEqual([await from('config', h), page.status], [200, 200]); page.close(); }
+  assert.equal(await from('/', { 'Sec-Fetch-Site': 'cross-site' }), 404, 'a link to the page itself is let through (these tests have no page to show)');
 });
 test('rejects bad settings without losing the good ones', async () => {
   assert.equal((await s.send('config', 'PUT', { callsign: 'nope!', lat: 1, lon: 1 })).status, 400);

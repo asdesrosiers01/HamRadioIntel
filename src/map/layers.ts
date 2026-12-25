@@ -14,6 +14,8 @@ export type LayerDef = {
   every?: number; tickMs?: number; onMove?: boolean; uses?: ('band' | 'vband' | 'mode')[];
   /** Settings sections it reads; refreshed when one changes. */
   sections?: string[];
+  /** Live events that change it, by the name the server gives to push(). It is refreshed at most once a second. */
+  events?: string[];
   legend?: { color: string; label: string }[];
   make: (map: MlMap, id: string) => Handle;
 };
@@ -74,7 +76,7 @@ const ON_AIR: LayerDef[] = [
     make: vector(spotStyle, async () => spotLines(await reports('mine'))) },
   { id: 'area', name: 'Signals from my area', group: 'On the air', every: 330, uses: ['band'], legend: bandLegend, credit: 'PSK Reporter; WSPR.live', about: 'What stations within about 150 km are working now on the selected band. The best real-world check on propagation.',
     make: vector(spotStyle, async () => spotLines((await reports('area')).filter((s) => s.band === getState().band))) },
-  { id: 'decodes', name: 'WSJT-X decodes', group: 'On the air', every: 60, about: 'Stations decoded by WSJT-X on this computer. Turn the link on under Setup.',
+  { id: 'decodes', name: 'WSJT-X decodes', group: 'On the air', every: 60, events: ['decode'], about: 'Stations decoded by WSJT-X on this computer. Turn the link on under Setup.',
     make: vector([dot('#338ced', 5), tag()], async () => getState().decodes.filter((d) => d.lat !== null).map((d) =>
       pt(d.lon!, d.lat!, { n: d.call, t: d.call, d: lines(d.message, d.snr + ' dB', range({ lat: d.lat!, lon: d.lon! }), ago(d.time)) }))) },
   { id: 'log', name: 'My logbook', group: 'On the air', every: 300, credit: 'Your ADIF file', about: 'Contacts from an imported ADIF log. Import one under Setup.',

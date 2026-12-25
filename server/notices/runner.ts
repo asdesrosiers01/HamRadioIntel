@@ -3,8 +3,8 @@ import { readFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import type { NoticesReply, Popup, Rule, Verdict } from '../../shared/notices.ts';
 import type { AlertSettings } from '../../shared/builtin.ts';
-import { atomicWrite, DATA_DIR } from '../cache.ts';
-import { dismiss, emptyState, isQuiet, moved, mute, ruleStatus, step, type EngineState, type Result } from './engine.ts';
+import { atomicWrite, DATA_DIR, parsePrivate } from '../cache.ts';
+import { dismiss, emptyState, endAll, isQuiet, mute, ruleStatus, step, type EngineState, type Result } from './engine.ts';
 
 export const TICK_MS = 15000;
 /** Rules keep running this long after the last page closes. */
@@ -43,7 +43,7 @@ export function createRunner(o: RunnerOptions) {
 
   async function load() {
     try {
-      const s = JSON.parse(await readFile(target, 'utf8'));
+      const s = parsePrivate(await readFile(target, 'utf8'));
       if (s?.v !== 1 || !Array.isArray(s.active) || !Array.isArray(s.history)) throw new Error('not in the expected form');
       const kinds = o.rules.map((r) => r.kind);
       state = { ...emptyState(), ...s, active: s.active.filter((n: any) => kinds.includes(n.kind)), checks: {} };
@@ -112,7 +112,13 @@ export function createRunner(o: RunnerOptions) {
     // A tick this late, or before the last one, means the computer slept or its clock was set.
     if (lastTick && (now - lastTick > TICK_MS + LATE_MS || now < lastTick - 5000)) refresh();
     lastTick = now;
-    if (stopped || !o.settings().on || now - o.lastPageAt() > LINGER_MS) return Promise.resolve();
+    if (stopped) return Promise.resolve();
+    if (!o.settings().on) {
+      // Nothing checks them any more, so alerts left standing would never end.
+      if (!state.active.length && !Object.keys(state.checks).length) return Promise.resolve();
+      return inTurn(() => commit(endAll(state, 'off', now), [], true));
+    }
+    if (now - o.lastPageAt() > LINGER_MS) return Promise.resolve();
     const jobs: Promise<unknown>[] = [];
     for (const r of o.rules) {
       if (busy.has(r.kind) || now - (lastRun.get(r.kind) ?? -Infinity) < r.everySec * 1000) continue;
@@ -136,7 +142,7 @@ export function createRunner(o: RunnerOptions) {
     /** Settings changed: check again soon. here is true when the station itself moved. */
     async changed(here: boolean) {
       refresh();
-      if (here) await inTurn(async () => commit(moved(state, clock()), [], true));
+      if (here) await inTurn(async () => commit(endAll(state, 'moved', clock()), [], true));
       else o.push('notice-update', {});
       await tick();
     },
@@ -145,7 +151,7 @@ export function createRunner(o: RunnerOptions) {
       const now = clock();
       return {
         on: s.on, quiet: isQuiet(s, now), mutes: Object.fromEntries(Object.entries(state.mutes).filter(([, until]) => until > now)),
-        active: state.active.filter((n) => !n.dismissed), dismissed: state.active.filter((n) => n.dismissed && n.level !== 'list').length, history: state.history.slice(0, 100), rules: o.rules.map((r) => ruleStatus(state, r.kind, r.name)),
+        active: state.active.filter((n) => !n.dismissed), dismissed: state.active.filter((n) => n.dismissed && n.level !== 'list').length, history: state.history.slice(0, 100), rules: o.rules.map((r) => (s.on ? ruleStatus(state, r.kind, r.name) : { kind: r.kind, name: r.name, state: 'off', checkedAt: null, okAt: null, reason: 'All alerts are turned off' })),
       };
     },
     /** false if there is no such alert. */

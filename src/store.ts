@@ -87,6 +87,9 @@ export function applyConfig(r: ConfigReply) {
   setState({ station: same(station, state.station) ? state.station : station, settings: next, configured: r.configured, warnings: r.warnings });
 }
 export const loadConfig = () => api<ConfigReply>('config').then(applyConfig);
+/** The parts of b that differ from a. Radio links are compared one by one, as the server merges them. */
+export const edits = (a: Record<string, any>, b: Record<string, any>): Record<string, any> =>
+  Object.fromEntries(Object.entries(b).filter(([k, v]) => !same(v, a[k])).map(([k, v]) => [k, k === 'integrations' ? edits(a[k], v) : v]));
 /** Save the station, or only some top-level keys of it. What is left out keeps its saved value. */
 export const saveStation = async (patch: object) => applyConfig(await send('config', 'PUT', patch) as ConfigReply);
 /** Current values of a settings section, complete and inside their limits. */
@@ -122,33 +125,69 @@ export async function tuneRig(mhz: number, mode?: string, info?: string) {
 }
 /** Functions to call for each new alert; see src/notify.ts. */
 export const onPopup = new Set<(p: Popup) => void>();
+// --- Live events ------------------------------------------------------------------------------------
+type Listener = (data: any) => void;
+const listeners = new Map<string, Set<Listener>>();
+let stream: EventSource | null = null;
+let retry = 0;
 let retryMs = 5000;
-let soon = 0;
-/** Changes often come in bursts, so the list is read once for each burst. */
-const noticesSoon = () => { clearTimeout(soon); soon = window.setTimeout(loadNotices, 150); };
+let wasOpen = false;
+const raise = (event: string, data?: unknown) => {
+  // A listener that fails must not stop the others.
+  for (const f of [...(listeners.get(event) ?? [])]) try { f(data); } catch (e) { console.error('Listener for ' + event + ' failed', e); }
+};
+const hear = (es: EventSource, event: string) => es.addEventListener(event, (e) => raise(event, JSON.parse((e as MessageEvent).data)));
+/**
+ * Call f for each event of this name that the server sends with push(). Returns a function that ends it. All
+ * parts of the page share one stream, because the server and the browser both limit how many there can be.
+ * 'open' comes, without data, each time the stream connects: read again what may have been missed.
+ */
+export function onLive(event: string, f: Listener): () => void {
+  const mine: Listener = (d) => f(d);
+  let set = listeners.get(event);
+  if (!set) {
+    listeners.set(event, set = new Set());
+    if (stream && event !== 'open') hear(stream, event);
+  }
+  set.add(mine);
+  return () => { set.delete(mine); };
+}
+export function disconnectLive() {
+  clearTimeout(retry);
+  stream?.close();
+  stream = null;
+}
+/** Opens the stream of this page, in place of an earlier one. */
 export function connectLive() {
-  const es = new EventSource('/api/live');
-  const on = (name: string, f: (d: any) => void) => es.addEventListener(name, (e) => f(JSON.parse((e as MessageEvent).data)));
-  let was = false;
+  disconnectLive();
+  const es = (stream = new EventSource('/api/live'));
   es.addEventListener('open', () => {
     retryMs = 5000;
-    api('equipment').then((e) => setState({ equipment: e, packets: e.mesh.packets })).catch(() => {});
-    loadNotices();
-    // Settings may have changed while this page was not listening.
-    if (was) loadConfig().catch(() => {});
-    was = true;
+    // Settings may have changed while this page was not listening, also if that took a new stream.
+    if (wasOpen) loadConfig().catch(() => {});
+    wasOpen = true;
+    raise('open');
   });
   es.addEventListener('error', () => {
     // The browser retries a dropped connection by itself, but gives up for good when the server refuses one.
-    if (es.readyState !== EventSource.CLOSED) return;
-    setTimeout(connectLive, retryMs);
+    if (es !== stream || es.readyState !== EventSource.CLOSED) return;
+    retry = window.setTimeout(connectLive, retryMs);
     retryMs = Math.min(60000, retryMs * 2);
   });
-  on('equipment', (d) => setState({ equipment: { ...state.equipment, ...d } }));
-  on('decode', (d) => setState({ decodes: [d, ...state.decodes].slice(0, 300) }));
-  on('mesh', (d) => setState({ packets: [d, ...state.packets].slice(0, 200) }));
-  on('log', (d) => { if (d.added) toast('Contact logged. ' + d.total + ' in the log.'); });
-  on('config', () => { loadConfig().catch(() => {}); });
-  on('notice', (d) => { noticesSoon(); onPopup.forEach((f) => f(d)); });
-  on('notice-update', noticesSoon);
+  for (const event of listeners.keys()) if (event !== 'open') hear(es, event);
 }
+
+let soon = 0;
+/** Changes often come in bursts, so the list is read once for each burst. */
+const noticesSoon = () => { clearTimeout(soon); soon = window.setTimeout(loadNotices, 150); };
+onLive('open', () => {
+  api('equipment').then((e) => setState({ equipment: e, packets: e.mesh.packets })).catch(() => {});
+  loadNotices();
+});
+onLive('equipment', (d) => setState({ equipment: { ...state.equipment, ...d } }));
+onLive('decode', (d) => setState({ decodes: [d, ...state.decodes].slice(0, 300) }));
+onLive('mesh', (d) => setState({ packets: [d, ...state.packets].slice(0, 200) }));
+onLive('log', (d) => { if (d.error) toast(d.error, { title: 'Contact not saved', urgent: true }); else if (d.added) toast('Contact logged. ' + d.total + ' in the log.'); });
+onLive('config', () => { loadConfig().catch(() => {}); });
+onLive('notice', (d) => { noticesSoon(); onPopup.forEach((f) => f(d)); });
+onLive('notice-update', noticesSoon);

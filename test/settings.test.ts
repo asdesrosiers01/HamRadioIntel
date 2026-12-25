@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { parsePrivate } from '../server/cache.ts';
 import { SECTIONS } from '../shared/features/index.ts';
 import { defaultsOf, parseSection, type Section } from '../shared/sections.ts';
 import { STATION, fakeMesh, startServer } from './helpers.ts';
@@ -35,6 +37,8 @@ test('lenient parsing falls back to defaults and turns connections off', () => {
 test('every section is well formed, and every connection is off by default', () => {
   assert.equal(new Set(SECTIONS.map((s) => s.id)).size, SECTIONS.length);
   for (const s of SECTIONS) {
+    assert.match(s.id, /^[a-z0-9-]+$/);
+    assert.equal(new Set(s.fields.map((f) => f.key)).size, s.fields.length, s.id);
     assert.deepEqual(parseSection(s, defaultsOf(s), 'strict').values, defaultsOf(s), s.id);
     for (const f of s.fields) if (f.connects) assert.equal(f.default, false, s.id + '.' + f.key);
   }
@@ -108,6 +112,38 @@ test('a file that cannot be read is kept, not replaced', async () => {
   }
   assert.equal(mesh.seen.connections, 0);
   mesh.close();
+});
+test('a typing mistake in a private file is reported by line, without the text around it', async () => {
+  const good = JSON.stringify(STATION, null, 2);
+  const line = good.split('\n').findIndex((l) => l.includes('"lat"')) + 1;
+  const mistakes: [string, number | null][] = [
+    [good.replace('41.2345', '+41.2345'), line], [good.replace('41.2345', '41,2345'), line], [good.replace('41.2345', 'x41.2345'), line], [good.replace('"N0CALL"', 'N0CALL'), 2], [good.replace('41.2345,', '41.2345'), line + 1],
+    [good.replace(': 41.2345', ' 41.2345'), line], ['x' + good, 1], [good + '\n41.2345', good.split('\n').length + 1], [good.slice(0, 60), null], ['', null], ['[41.2345,]', 1],
+  ];
+  for (const [text, at] of mistakes) assert.throws(() => parsePrivate(text), (e: Error) => {
+    assert.doesNotMatch(e.message, /41|N0CALL|Testville/, e.message);
+    if (at) assert.equal(e.message, 'it is not valid JSON, near line ' + at);
+    return true;
+  }, text);
+  assert.equal(parsePrivate(String.fromCharCode(0xfeff) + good).lat, 41.2345);
+  const s = await start({ config: mistakes[0][0] });
+  const [w] = (await s.get('config')).warnings;
+  assert.match(w, new RegExp('it is not valid JSON, near line ' + line + '\\.'));
+  assert.match(s.output(), /not valid JSON/);
+  assert.doesNotMatch(w + s.output(), /41\.23/);
+});
+test('a change names the section and the field; the first station counts as a change even if it equals the example', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'hri-'));
+  after(() => rm(dir, { recursive: true, force: true }));
+  process.env.HRI_CONFIG = path.join(dir, 'station.json');
+  const c = await import('../server/config.ts');
+  await c.loadConfig();
+  const seen: string[][] = [];
+  c.changes.on('change', (k: Set<string>) => { seen.push([...k].sort()); });
+  await c.saveSection('aurora', { kp: 7 });
+  await c.saveConfig(JSON.parse(await readFile('config/station.example.json', 'utf8')));
+  await c.saveConfig({ place: 'Example station' });
+  assert.deepEqual(seen, [['section:aurora', 'section:aurora.kp'], ['configured']]);
 });
 test('before the station is entered, saving a section does not make the example yours', async () => {
   const s = await start({ config: null });

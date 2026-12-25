@@ -7,7 +7,7 @@ import { until } from './helpers.ts';
 import type { Finding, Popup, Rule, Verdict } from '../shared/notices.ts';
 import { dismiss, emptyState, isQuiet, mute, step, type EngineSettings, type EngineState, type Result } from '../server/notices/engine.ts';
 import { createRunner } from '../server/notices/runner.ts';
-import { currentFlare, inside, vtecKey, weatherFindings } from '../server/notices/rules.ts';
+import { currentFlare, inside, passKey, vtecKey, weatherFindings } from '../server/notices/rules.ts';
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -159,8 +159,8 @@ let files = 0;
 const made: { stop(): void }[] = [];
 afterEach(() => { for (const x of made.splice(0)) x.stop(); });
 function runner(rules: Rule[], p: { file?: string; checkMs?: number } = {}) {
-  const r = { t: NOON, last: NOON, sent: [] as Popup[] };
-  const x = createRunner({ rules, settings: () => alerts, lastPageAt: () => r.last, notReady: () => null, push: (e, d) => { if (e === 'notice') r.sent.push(d as Popup); }, file: p.file ?? path.join(dir, 'n' + files++ + '.json'), now: () => r.t, checkMs: p.checkMs });
+  const r = { t: NOON, last: NOON, on: true, sent: [] as Popup[] };
+  const x = createRunner({ rules, settings: () => ({ ...alerts, on: r.on }), lastPageAt: () => r.last, notReady: () => null, push: (e, d) => { if (e === 'notice') r.sent.push(d as Popup); }, file: p.file ?? path.join(dir, 'n' + files++ + '.json'), now: () => r.t, checkMs: p.checkMs });
   made.push(x);
   return Object.assign(r, { x, async tick(ms = 0) { r.t += ms; r.last = Math.max(r.last, r.t); await x.tick(); } });
 }
@@ -183,6 +183,21 @@ test('rules run while a page is open and for ten minutes after', async () => {
   r.t += 2 * MIN; await r.x.tick();
   assert.equal(n, 2);
   r.x.stop();
+});
+test('turning alerts off ends those that are active; turning them on again does not repeat them', async () => {
+  const file = path.join(dir, 'off.json');
+  const r = runner([rule('weather', () => found(f('w', { level: 'urgent', expiresAt: NOON + 30 * MIN })))], { file });
+  await r.tick();
+  assert.equal(r.x.status().active.length, 1);
+  r.on = false;
+  await r.x.changed(false);
+  const off = r.x.status();
+  assert.deepEqual([off.on, off.active.length, off.dismissed, off.history[0].ended, off.rules[0].state], [false, 0, 0, 'off', 'off']);
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).active.length, 0, 'also after a restart');
+  r.t += MIN;
+  r.on = true;
+  await r.x.changed(false);
+  assert.deepEqual([r.x.status().active.length, r.x.status().rules[0].state, r.sent.length], [1, 'ok', 1]);
 });
 test('the state is saved before an alert is shown, and a restart does not repeat it', async () => {
   const file = path.join(dir, 'restart.json');
@@ -247,6 +262,14 @@ test('shapes with holes, several parts, and across the date line', () => {
   assert.ok(inside({ lat: 40, lon: 10 }, { type: 'MultiPolygon', coordinates: [square(0, 0).coordinates, square(40, 10).coordinates] }));
   assert.ok(inside({ lat: 52, lon: -179.5 }, square(52, 180)));
   assert.equal(inside({ lat: 0, lon: 0 }, null), false);
+});
+test('two passes of one satellite in the lead time each keep their key when the orbit moves by seconds', () => {
+  const edge = 3000000.5 * 10 * MIN;
+  const next = edge + 93 * MIN;
+  const [a, b] = [passKey(25544, edge - 3000), passKey(25544, next)];
+  assert.notEqual(a, b);
+  for (const shift of [3000, -2000, 4000]) assert.deepEqual([passKey(25544, edge + shift), passKey(25544, next + shift)], [a, b]);
+  assert.notEqual(passKey(1, edge + 3000).split(':')[1], a.split(':')[1], 'the two sides of the edge would differ');
 });
 test('a flare lasts until 30 minutes below half the limit', () => {
   const rows = (...v: number[]) => v.map((flux, i) => ({ t: NOON + i * 10 * MIN, flux }));

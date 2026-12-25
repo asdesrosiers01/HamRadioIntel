@@ -200,9 +200,9 @@ export const mute = (before: EngineState, kind: string, until: number): EngineSt
   const { [kind]: _, ...rest } = before.mutes;
   return { ...before, mutes: until > 0 ? { ...rest, [kind]: until } : rest };
 };
-/** The station moved, so nothing found for the old place holds. */
-export const moved = (before: EngineState, now: number): EngineState => ({
-  ...before, active: [], checks: {}, history: [...before.active.map((n): Notice => ({ ...n, due: false, hold: null, endedAt: now, ended: 'moved' })), ...before.history].slice(0, HISTORY),
+/** End every alert: the station moved, so nothing found for the old place holds, or all alerts were turned off. */
+export const endAll = (before: EngineState, ended: 'moved' | 'off', now: number): EngineState => ({
+  ...before, active: [], checks: {}, history: [...before.active.map((n): Notice => ({ ...n, due: false, hold: null, endedAt: now, ended })), ...before.history].slice(0, HISTORY),
 });
 export const ruleStatus = (st: EngineState, kind: string, name: string): RuleStatus => {
   const c = st.checks[kind];

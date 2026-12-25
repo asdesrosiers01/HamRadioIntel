@@ -127,9 +127,12 @@ const auroraRule: Rule = {
     const kp = k && row && now - k.at <= HOUR && now - row.t <= 9 * HOUR ? row.Kp : null;
     const forecast = o ? Date.parse(o.forecast) : NaN;
     const over = o && now - forecast <= HOUR ? o.at(station().lat, station().lon) : null;
-    if (kp === null && over === null) return { state: 'unknown', reason: 'NOAA Kp and aurora forecast are both missing or over an hour old' };
     const why = [kp !== null && kp >= s.kp && 'Kp reached your limit of ' + s.kp, over !== null && over >= s.overheadPct && 'the chance overhead reached your limit of ' + s.overheadPct + '%'].filter(Boolean).join(', and ');
-    if (!why) return { state: 'ok', findings: [] };
+    if (!why) {
+      // Either source can start an alert alone, but only both together can say that there is no aurora.
+      const missing = [kp === null && 'NOAA Kp', over === null && 'NOAA aurora forecast'].filter(Boolean);
+      return missing.length ? { state: 'unknown', reason: missing.join(' and ') + ' missing or too old' } : { state: 'ok', findings: [] };
+    }
     return { state: 'ok', findings: [{
       key: 'aurora', rank: 1, level: 'notice', title: 'Aurora possible' + (kp !== null ? ', Kp ' + Math.round(kp * 10) / 10 : ''),
       body: [over !== null && over + '% chance overhead at your station.', 'VHF aurora contacts may be possible. HF paths near the poles may fail.'].filter(Boolean).join(' '),
@@ -155,13 +158,14 @@ async function planned(sats: Sat[], here: LatLon, minEl: number, now: number, si
   plan = { key, at: now, list };
   return list;
 }
-/** New orbits move a peak by seconds, which must not turn one pass into two. */
-const peaks = new Map<number, number>();
-function passKey(p: Pass) {
-  const old = peaks.get(p.sat.id);
-  const peak = old !== undefined && Math.abs(old - p.peak) < 10 * MIN ? old : p.peak;
-  peaks.set(p.sat.id, peak);
-  return p.sat.id + ':' + Math.round(peak / (10 * MIN));
+/** New orbits move a peak by seconds, which must not turn one pass into two. Holds the peaks of a day either way for each satellite. */
+const peaks = new Map<number, number[]>();
+export function passKey(satellite: number, at: number): string {
+  const known = (peaks.get(satellite) ?? []).filter((p) => Math.abs(p - at) < 24 * HOUR);
+  let peak = known.find((p) => Math.abs(p - at) < 10 * MIN);
+  if (peak === undefined) known.push(peak = at);
+  peaks.set(satellite, known);
+  return satellite + ':' + Math.round(peak / (10 * MIN));
 }
 const satellite: Rule = {
   kind: 'satellite', name: KINDS.satellite.name, everySec: 60,
@@ -178,7 +182,7 @@ const satellite: Rule = {
     const findings = (await planned(usable, st, minElevation, now, signal)).filter((p) => p.start - now <= leadMinutes * MIN && p.end > now).map((p): Finding => {
       const old = now - p.sat.epoch > ORBIT_WARN;
       return {
-        key: passKey(p), rank: 1, level: 'notice', title: p.sat.name + (p.start > now ? ' rises at ' + hm(p.start) : ' is up now'),
+        key: passKey(p.sat.id, p.peak), rank: 1, level: 'notice', title: p.sat.name + (p.start > now ? ' rises at ' + hm(p.start) : ' is up now'),
         body: 'From the ' + compass(p.azStart) + ', peak ' + Math.round(p.maxEl) + '° at ' + hm(p.peak) + ', sets ' + compass(p.azEnd) + ' at ' + hm(p.end) + '.' + (old ? ' The orbit is ' + Math.round((now - p.sat.epoch) / (24 * HOUR)) + ' days old, so times may be off.' : ''),
         why: 'You follow this satellite.', source: 'CelesTrak orbits', observedAt: p.sat.epoch, expiresAt: p.end,
       };

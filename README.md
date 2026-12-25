@@ -52,7 +52,7 @@ The side panel has seven tabs:
 | Aurora | Kp 6, or a 20% chance overhead |
 | Satellite passes | The satellites you choose under **Sky** |
 
-- Change or turn off each one under **Setup**.
+- Change or turn off each one under **Setup**. Turning all alerts off ends the active ones.
 - Alerts are checked only while a page is open, and for 10 minutes after.
 - During quiet hours, 22:00 to 07:00, only weather alerts come through. The rest come as one summary in the morning, if still true.
 - If a source cannot be read, **Now** says so. That is not the same as "no alerts".
@@ -69,7 +69,7 @@ Turn each link on under **Setup**.
 | Equipment | Setup |
 |---|---|
 | Most HF radios | Run Hamlib's `rigctld` for your model (`rigctl -l` lists them). The map follows your band. Click-to-tune is off until you allow it. |
-| WSJT-X | Settings, Reporting, UDP server `127.0.0.1`, port `2237`. Decodes appear on the map and logged contacts are saved. |
+| WSJT-X | Settings, Reporting, UDP server `127.0.0.1`, port `2237`. Decodes appear on the map and logged contacts are saved. With a multicast group, WSJT-X on other computers is ignored until you allow it. |
 | MeshCore | A companion radio by USB, or by TCP for Wi-Fi firmware. |
 | Any logger | Import an ADIF file. |
 | Handhelds and mobiles | Export nearby repeaters as a CHIRP CSV file. |
@@ -107,7 +107,7 @@ Do not use this program for navigation or to protect life or property.
 
 ## Privacy and security
 
-- The server answers only to this computer. `HRI_HOST` and `HRI_ALLOWED_HOSTS` can open it to your network, but there is no login yet, so use them only on a network you trust.
+- The server answers only to this computer, and not to pages of other websites. `HRI_HOST` and `HRI_ALLOWED_HOSTS` can open it to your network, but there is no login yet, so use them only on a network you trust.
 - Weather services receive your location rounded to about 10 km. The National Weather Service uses it to find your forecast zone. Rounding can pick a neighbouring zone; correct it under **Setup**, **Severe weather**. Spotting services receive your callsign and grid square. Map tile servers see the area you are viewing.
 - Your settings, logbook, alerts and cached data stay in `config/station.local.json` and `data/`.
 

@@ -7,7 +7,7 @@ import { GROUPS, LAYERS } from './map/layers.ts';
 import { Gate } from './features/access/Gate.tsx';
 import type { SlotId } from './features/types.ts';
 import { startNotify } from './notify.ts';
-import { closeToast, connectLive, getState, loadConfig, setState, useApi, useNow, useStore, type State } from './store.ts';
+import { closeToast, connectLive, disconnectLive, getState, loadConfig, setState, useApi, useNow, useStore, type State } from './store.ts';
 import { BANDS, Conditions } from './panels/Conditions.tsx';
 import { Passes, usePasses, useSatellites } from './panels/Passes.tsx';
 import { Radios, Spots } from './panels/Activity.tsx';
@@ -23,8 +23,11 @@ function Page() {
   const station = useStore((s) => s.station);
   const [error, setError] = useState('');
   useEffect(() => {
-    loadConfig().then(() => { if (!getState().configured) setState({ tab: 'setup', side: true }); connectLive(); }, (e) => setError('The HamRadioIntel server is not answering (' + e.message + '). Start it with npm start, then reload.'));
-    return startNotify();
+    // The login form can take the place of this page and give it back, so everything started here also stops.
+    let shown = true;
+    loadConfig().then(() => { if (!shown) return; if (!getState().configured) setState({ tab: 'setup', side: true }); connectLive(); }, (e) => setError('The HamRadioIntel server is not answering (' + e.message + '). Start it with npm start, then reload.'));
+    const stopNotify = startNotify();
+    return () => { shown = false; stopNotify(); disconnectLive(); };
   }, []);
   if (error) return <p className="boot err">{error}</p>;
   return station ? <Main /> : <p className="boot">Loading station…</p>;

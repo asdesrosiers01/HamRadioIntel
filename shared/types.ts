@@ -27,7 +27,8 @@ export type Station = {
   notify: { satellites: string[]; minElevation: number; leadMinutes: number };
   integrations: {
     rigctld: { enabled: boolean; host: string; port: number; allowTune: boolean };
-    wsjtx: { enabled: boolean; port: number; multicast?: string };
+    /** otherComputers: also listen to WSJT-X elsewhere on the network. It needs a multicast group. */
+    wsjtx: { enabled: boolean; port: number; multicast?: string; otherComputers?: boolean };
     meshcore: { enabled: boolean; transport: 'serial' | 'tcp'; path?: string; host?: string; port?: number };
   };
   /** Values of every settings section by section id; see shared/sections.ts. */

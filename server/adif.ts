@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { constants, copyFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DATA_DIR, atomicWrite } from './cache.ts';
+import { DATA_DIR, atomicWrite, parsePrivate } from './cache.ts';
 import { bus } from './core/exchange.ts';
 import { fromGrid } from '../shared/geo.ts';
 import { bandOf } from '../shared/bands.ts';
@@ -151,7 +151,7 @@ let granted: Promise<Credit[]> | null = null;
 let oldFormat = false;
 async function readList<T>(f: string, what: string): Promise<T[]> {
   try {
-    const v = JSON.parse(await readFile(f, 'utf8'));
+    const v = parsePrivate(await readFile(f, 'utf8'));
     if (!Array.isArray(v)) throw new Error('it holds no list');
     return v as T[];
   } catch (e: any) {
@@ -250,8 +250,13 @@ const saveCredits = (list: Credit[]) => inTurn(async () => {
 });
 
 export type ImportResult = SaveResult & { skipped: number; /** Saved, but with no location. */ noLocation: number; /** New LoTW credits. */ credits: number };
-export async function addAdif(text: string, source = 'import'): Promise<ImportResult> {
+/**
+ * believe: false for text that arrived over the network. A program on the air does not know of confirmations,
+ * and they are never dropped again, so whatever such a text says about them is left out.
+ */
+export async function addAdif(text: string, source = 'import', believe = true): Promise<ImportResult> {
   const r = parseAdif(text);
+  if (!believe) { r.credits = []; for (const q of r.qsos) q.confirmed = []; }
   const added = r.credits.length ? await saveCredits(r.credits) : 0;
   return { ...(await saveQsos(r.qsos, source)), skipped: r.skipped, noLocation: r.qsos.filter((q) => q.lat === null).length, credits: added };
 }

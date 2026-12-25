@@ -4,11 +4,14 @@ import { access, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { SECTIONS } from '../shared/features/index.ts';
+import { KINDS } from '../shared/notices.ts';
 import * as server from '../server/features/index.ts';
+import { exchange } from '../server/core/exchange.ts';
 import { createHost, type Ctx, type ServerFeature } from '../server/core/feature.ts';
 import { Blocked, supervise, type LinkApi } from '../server/core/supervise.ts';
 import { sleep, until } from './helpers.ts';
 import { links } from '../server/core/links.ts';
+import { BUILT_IN_RULES } from '../server/notices/rules.ts';
 
 const IDS = ['aprs', 'balloons', 'hazards', 'nets', 'astro', 'dxneeded', 'logging', 'privileges', 'access'];
 async function sources(dir: string): Promise<string[]> {
@@ -32,6 +35,24 @@ test('every feature has its server module, page module, settings section and gui
   }
   const list = Object.values(server).find(Array.isArray) as { id: string }[];
   assert.deepEqual(list.map((f) => f.id).sort(), [...IDS].sort());
+});
+/** The names that occur more than once. */
+const twice = (names: string[]) => names.filter((n, i) => names.indexOf(n) !== i);
+test('no two features chose the same name for a rule or an address, and every setting they name exists', async () => {
+  const kinds = [...BUILT_IN_RULES, ...server.FEATURES.flatMap((f) => f.rules ?? [])].map((r) => r.kind);
+  assert.deepEqual(twice(kinds), [], 'alert rules');
+  for (const k of kinds) assert.ok(KINDS[k], k + ' is missing from KINDS in shared/notices.ts');
+  const paths: string[] = [];
+  const add = (method: string) => (p: string) => { paths.push(method + ' ' + p); };
+  for (const f of server.FEATURES) f.routes?.({ get: add('GET'), post: add('POST'), put: add('PUT') });
+  assert.deepEqual(twice(paths), [], 'addresses');
+  const names = SECTIONS.flatMap((s) => [s.id, ...s.fields.map((f) => s.id + '.' + f.key)]);
+  for (const f of server.FEATURES) for (const s of f.sections) assert.ok(names.includes(s), f.id + ' names the setting ' + s);
+  for (const id of IDS) for (const s of ((await import('../shared/features/' + id + '.ts')).sections as { id: string }[])) assert.ok(s.id === id || s.id.startsWith(id + '-'), id + ' has a section called ' + s.id);
+});
+test('without the APRS feature, balloons are not known to be absent', () => {
+  assert.equal(exchange.aprsBalloons().state, 'off');
+  assert.ok(exchange.aprsBalloons().reason);
 });
 test('shared code imports nothing from the server or the page', async () => {
   for (const f of await sources('shared')) for (const i of await imports(f)) assert.match(i, /^shared\//, f + ' imports ' + i);
@@ -103,4 +124,29 @@ test('only the features that use a changed setting start again, and one that fai
   h.stop();
   last.link('Test a', 'connected');
   assert.deepEqual([last.signal.aborted, link('Test a')!.state, link('Test b')!.state], [true, 'off', 'off']);
+});
+test('a feature that names single fields restarts only for those', () => {
+  let starts = 0;
+  const h = createHost([{ id: 'c', sections: ['c.on', 'c.host'], start() { starts++; } }]);
+  h.start();
+  h.changed(new Set(['section:c', 'section:c.keepMin']));
+  assert.equal(starts, 1);
+  h.changed(new Set(['section:c', 'section:c.host']));
+  assert.equal(starts, 2);
+  h.stop();
+});
+test('no feature starts before the station is entered', () => {
+  let entered = false;
+  const seen: string[] = [];
+  const h = createHost([{ id: 'd', sections: ['d'], start() { seen.push('+'); return () => { seen.push('-'); }; } }], () => entered);
+  h.start();
+  h.changed(new Set(['section:d']));
+  assert.deepEqual(seen, []);
+  entered = true;
+  h.changed(new Set(['configured']));
+  h.changed(new Set(['place']));
+  assert.deepEqual(seen, ['+']);
+  h.stop();
+  h.changed(new Set(['section:d']));
+  assert.deepEqual(seen, ['+', '-']);
 });

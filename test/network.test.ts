@@ -69,6 +69,22 @@ test('no answer is reported as not knowing, never as clear', async () => {
   assert.equal((await s.send('settings/weather', 'PUT', { zones: 'QQZ001', office: 'QQQ' })).status, 200);
   await until('ok with typed zones', async () => (await rule(s)).state === 'ok');
 });
+test('aurora: one source can start an alert, but only both can say there is none', async () => {
+  const kp = (v: number): Fixture => ({ match: 'planetary-k-index', body: [{ time_tag: iso(-HOUR).slice(0, 19), Kp: v }] });
+  const oval: Fixture = { match: 'ovation', body: { 'Forecast Time': iso(0), coordinates: [[0, 0, 0], [262, 41, 1]] } };
+  const down: Fixture = { match: 'planetary-k-index', status: 500 };
+  const check = async (...fixtures: Fixture[]) => {
+    const s = await start({ settings: { ...only, weather: { on: false }, aurora: { on: true } }, fixtures });
+    await s.live();
+    const mine = async () => (await s.get('notices')).rules.find((r: any) => r.kind === 'aurora');
+    await until('aurora checked', async () => (await mine()).state !== 'waiting');
+    return { ...(await mine()), titles: (await s.get('notices')).active.map((a: any) => a.title) };
+  };
+  const [half, clear, storm] = await Promise.all([check(down, oval), check(kp(2), oval), check(kp(7), { match: 'ovation', status: 500 })]);
+  assert.deepEqual([half.state, half.reason, half.titles], ['unknown', 'NOAA Kp missing or too old', []]);
+  assert.deepEqual([clear.state, clear.titles], ['ok', []]);
+  assert.deepEqual([storm.state, storm.titles], ['ok', ['Aurora possible, Kp 7']]);
+});
 test('no rule runs before the station is entered', async () => {
   const s = await start({ config: null, fixtures: [points, list()] });
   await s.live();

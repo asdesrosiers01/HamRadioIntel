@@ -147,6 +147,22 @@ export async function fresh(url: string, o: FetchOptions): Promise<{ body: strin
   return { body: e.body, at: e.at, stale: e.stale, status: e.status ?? 200 };
 }
 export const parseJson = <T = any>(body: string): T => JSON.parse(body.charCodeAt(0) === 0xfeff ? body.slice(1) : body) as T;
+/**
+ * For files that hold private data. JSON.parse quotes part of the text in some of its errors, and errors end
+ * up on the page, in logs and in bug reports, so this one names only the line.
+ */
+export function parsePrivate<T = any>(body: string): T {
+  const failure = (s: string): string => { try { parseJson(s); return ''; } catch (e: any) { return String(e.message); } };
+  try { return parseJson<T>(body); } catch (e: any) {
+    const line = /\(line (\d+) column \d+\)/.exec(e.message)?.[1];
+    if (line) throw new Error('it is not valid JSON, near line ' + line);
+    if (!/^Unexpected token/.test(e.message)) throw new Error('it is not valid JSON' + (/end of JSON/.test(e.message) ? ', and seems to be cut short' : ''));
+    // This error gives no position. The start of the text gives the same error only once it reaches the fault.
+    let [good, bad] = [0, body.length];
+    while (bad - good > 1) { const m = (good + bad) >> 1; if (/^Unexpected token/.test(failure(body.slice(0, m)))) bad = m; else good = m; }
+    throw new Error('it is not valid JSON, near line ' + body.slice(0, bad).split('\n').length);
+  }
+}
 /** Like json(), with the age. */
 export async function freshJson<T = any>(url: string, o: FetchOptions): Promise<{ data: T; at: number; stale: boolean }> {
   const e = await cached(url, { ...o, check: (b) => { parseJson(b); o.check?.(b); } });

@@ -14,7 +14,7 @@ export { MeshFrames, meshFrame, parseMesh } from './links/mesh.ts';
 
 const LINKS = {
   rigctld: ['rig', () => { const c = station().integrations.rigctld; return c.enabled ? rigctld(c.host, c.port) : null; }],
-  wsjtx: ['wsjtx', () => { const c = station().integrations.wsjtx; return c.enabled ? wsjtx(c.port, c.multicast) : null; }],
+  wsjtx: ['wsjtx', () => { const c = station().integrations.wsjtx; return c.enabled ? wsjtx(c.port, c.multicast, c.otherComputers) : null; }],
   meshcore: ['mesh', () => { const c = station().integrations.meshcore; return c.enabled ? meshcore(c) : null; }],
 } as const;
 const stops = new Map<string, () => void>();

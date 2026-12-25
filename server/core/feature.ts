@@ -26,12 +26,17 @@ export type Ctx = {
 };
 export type ServerFeature = {
   id: string;
-  /** Settings sections it reads. start runs again when one of them changes. */
+  /**
+   * What start depends on: a section, such as 'aprs', or one field of it, such as 'aprs.host'. start runs again
+   * when one of them changes. Name single fields if the feature holds a connection, so that a display limit
+   * or an alert threshold does not reconnect it. Any other setting can be read with section() when needed.
+   */
   sections: string[];
   /** Also start again when the callsign or location changes. */
   needs?: ('callsign' | 'location')[];
+  /** Routes answer from the start. Until isConfigured() is true, station() is an example: never send it anywhere. */
   routes?(r: Routes): void;
-  /** Return a function that stops what was started. */
+  /** Called only once the owner has entered a station. Return a function that stops what was started. */
   start?(ctx: Ctx): void | (() => void);
   rules?: Rule[];
 };
@@ -52,10 +57,12 @@ export function routesFor(app: Express): Routes {
   return { get: add('get'), post: add('post'), put: add('put') };
 }
 
-const titleOf = (f: ServerFeature) => SECTIONS.find((s) => s.id === f.sections[0])?.title ?? f.id;
+const titleOf = (f: ServerFeature) => SECTIONS.find((s) => s.id === f.sections[0]?.split('.')[0])?.title ?? f.id;
 
-export function createHost(features: readonly ServerFeature[]) {
+/** ready: whether the station has been entered. Until then nothing starts, so no feature can use the example station. */
+export function createHost(features: readonly ServerFeature[], ready: () => boolean = () => true) {
   const running = new Map<ServerFeature, () => void>();
+  let on = false;
   const start = (f: ServerFeature) => {
     if (!f.start) return;
     const ctl = new AbortController();
@@ -82,12 +89,13 @@ export function createHost(features: readonly ServerFeature[]) {
     mount(app: Express) {
       for (const f of features) try { f.routes?.(routesFor(app)); } catch (e) { console.error(f.id + ' routes failed:', e); }
     },
-    start() { for (const f of features) start(f); },
+    start() { on = true; if (ready()) for (const f of features) start(f); },
     /** Restart only the features that use something in this set; see changes in server/config.ts. */
     changed(keys: ReadonlySet<string>) {
-      for (const f of features) if (f.sections.some((s) => keys.has('section:' + s)) || f.needs?.some((n) => keys.has(n))) { halt(f); start(f); }
+      if (!on || !ready()) return;
+      for (const f of features) if (!running.has(f) || f.sections.some((s) => keys.has('section:' + s)) || f.needs?.some((n) => keys.has(n))) { halt(f); start(f); }
     },
-    stop() { for (const f of features) halt(f); },
+    stop() { on = false; for (const f of features) halt(f); },
     rules: () => features.flatMap((f) => f.rules ?? []),
   };
 }
