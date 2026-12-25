@@ -14,7 +14,7 @@ npm run build
 npm start
 ```
 
-Open http://127.0.0.1:7373, choose **Station**, and enter your callsign, location, radios and antennas. They are saved in `config/station.local.json`, which git ignores.
+Open http://127.0.0.1:7373, choose **Setup**, and enter your callsign, location, radios and antennas. They are saved in `config/station.local.json`, which git ignores.
 
 ## What it shows
 
@@ -29,11 +29,42 @@ Every item is a layer you can switch on or off.
 | Awareness | Aircraft, carrier strike groups, disasters, earthquakes, submarine cables, shipping lanes, ocean air routes, strategic straits, population density |
 | Reference | Maidenhead grid, CQ zones, ITU zones, borders |
 
-The side panel has band conditions and a 24-hour outlook, spots, satellite passes with alerts, connected radios, headlines and station settings. **Wall map** is a full-screen world clock map in the style of a Geochron.
+The side panel has seven tabs:
+
+| Tab | Shows |
+|---|---|
+| Now | Active alerts and headlines |
+| Conditions | Band conditions and a 24-hour outlook |
+| Spots | Who is on the air |
+| Sky | Satellite passes |
+| Nets | Net lists (not built yet) |
+| Radios | Connected equipment and data sources |
+| Setup | Your station and all settings |
+
+**Wall map** is a full-screen world clock map in the style of a Geochron.
+
+## Alerts
+
+| Alert | Default |
+|---|---|
+| Severe weather (US only) | Severe or Extreme alerts for your location or zone |
+| Solar flares | M5 or stronger while the sun is up at your station |
+| Aurora | Kp 6, or a 20% chance overhead |
+| Satellite passes | The satellites you choose under **Sky** |
+
+- Change or turn off each one under **Setup**.
+- Alerts are checked only while a page is open, and for 10 minutes after.
+- During quiet hours, 22:00 to 07:00, only weather alerts come through. The rest come as one summary in the morning, if still true.
+- If a source cannot be read, **Now** says so. That is not the same as "no alerts".
+- For desktop notifications, press **Allow desktop notifications** under **Now**.
+
+## Planned features
+
+Their places in the program are ready, but they do nothing yet: [APRS](docs/aprs.md), [balloons](docs/balloons.md), [hazards](docs/hazards.md), [nets](docs/nets.md), [moon and meteors](docs/astro.md), [needed DX](docs/dxneeded.md), [logging programs](docs/logging.md), [licence privileges](docs/privileges.md), [password login](docs/access.md). See the [plan](docs/PLAN.md).
 
 ## Connect your equipment
 
-Turn each link on under **Station**.
+Turn each link on under **Setup**.
 
 | Equipment | Setup |
 |---|---|
@@ -76,9 +107,9 @@ Do not use this program for navigation or to protect life or property.
 
 ## Privacy and security
 
-- The server answers only to this computer. `HRI_HOST` and `HRI_ALLOWED_HOSTS` can open it to your network, but there is no login, so use them only on a network you trust.
-- Weather services receive your location rounded to about 10 km. Spotting services receive your callsign and grid square. Map tile servers see the area you are viewing.
-- Your settings, logbook and cached data stay in `config/station.local.json` and `data/`.
+- The server answers only to this computer. `HRI_HOST` and `HRI_ALLOWED_HOSTS` can open it to your network, but there is no login yet, so use them only on a network you trust.
+- Weather services receive your location rounded to about 10 km. The National Weather Service uses it to find your forecast zone. Rounding can pick a neighbouring zone; correct it under **Setup**, **Severe weather**. Spotting services receive your callsign and grid square. Map tile servers see the area you are viewing.
+- Your settings, logbook, alerts and cached data stay in `config/station.local.json` and `data/`.
 
 ## Data sources
 
@@ -93,4 +124,8 @@ Data is fetched when you use it and remains under each provider's terms. Some, i
 
 ## Development
 
-`npm run dev` runs the server and a live-reloading page. `npm run check` runs the type check, tests and build.
+`npm run dev` runs the server and a live-reloading page. `npm run check` runs the type check and tests, and builds into `data/check/dist` without touching the page in use. Tests need no Internet.
+
+## Licence
+
+[MIT](LICENSE). Data keeps the terms of its provider.

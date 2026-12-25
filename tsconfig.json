@@ -25,6 +25,7 @@
     "server",
     "src",
     "test",
+    "scripts",
     "vite.config.ts"
   ]
 }

@@ -1,21 +1,34 @@
 import { useEffect, useSyncExternalStore, useState, useCallback } from 'react';
-import type { Station } from '../shared/types.ts';
+import type { Station, StationBasics } from '../shared/types.ts';
 import type { Mode } from '../shared/bands.ts';
+import type { NoticesReply, Popup } from '../shared/notices.ts';
+import type { Values } from '../shared/sections.ts';
+import type { SlotId } from './features/types.ts';
 
 export async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch('/api/' + path, init);
   const body = await r.json().catch(() => ({ error: 'HTTP ' + r.status }));
+  if (r.status === 401) dispatchEvent(new Event('hri-login'));
   if (!r.ok) throw new Error(body.error ?? 'HTTP ' + r.status);
   return body as T;
 }
 export const send = (path: string, method: 'PUT' | 'POST', body: unknown) =>
-  api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  api(path, { method, headers: { 'Content-Type': 'application/json', 'X-HRI': '1' }, body: JSON.stringify(body) });
 
 export type LayerStatus = { state: 'loading' | 'ok' | 'empty' | 'error'; note?: string };
 export type Decode = { time: number; snr: number; message: string; mhz: number | null; call: string | null; lat: number | null; lon: number | null };
+export type Toast = { id: number; text: string; title?: string; urgent?: boolean };
 export type State = {
-  station: Station | null;
+  /** Without its settings, so that saving a section does not look like a change of station. */
+  station: StationBasics | null;
+  settings: Station['settings'];
+  /** Problems found in the settings file. */
+  warnings: string[];
   configured: boolean;
+  tab: SlotId;
+  /** The side panel is open. */
+  side: boolean;
+  notices: NoticesReply | null;
   layers: Record<string, boolean>;
   status: Record<string, LayerStatus>;
   opacity: Record<string, number>;
@@ -28,7 +41,7 @@ export type State = {
   equipment: any;
   decodes: Decode[];
   packets: any[];
-  toasts: { id: number; text: string }[];
+  toasts: Toast[];
 };
 const KEY = 'hri-view';
 const DEFAULTS = { night: true, sunmoon: true, station: true, pota: true, dx: true, iss: true, borders: true };
@@ -36,7 +49,7 @@ let saved: any = {};
 try { saved = JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { /* first visit */ }
 
 let state: State = {
-  station: null, configured: true, layers: saved.layers ?? DEFAULTS, status: {}, opacity: saved.opacity ?? {},
+  station: null, settings: {}, warnings: [], configured: true, tab: 'now', side: innerWidth > 1000, notices: null, layers: saved.layers ?? DEFAULTS, status: {}, opacity: saved.opacity ?? {},
   base: saved.base ?? 'dark', globe: saved.globe ?? false, wall: false, band: saved.band ?? '20m', vband: saved.vband ?? '2m', mode: saved.mode ?? 'FT8',
   equipment: {}, decodes: [], packets: [], toasts: [],
 };
@@ -54,11 +67,34 @@ export const subscribe = (f: () => void) => { subs.add(f); return () => { subs.d
 export const useStore = <T,>(pick: (s: State) => T): T => useSyncExternalStore(subscribe, () => pick(state));
 
 let toastId = 0;
-export function toast(text: string) {
+export const closeToast = (id: number) => setState({ toasts: state.toasts.filter((t) => t.id !== id) });
+export function toast(text: string, more: { title?: string; urgent?: boolean } = {}) {
   const id = ++toastId;
-  setState({ toasts: [...state.toasts, { id, text }] });
-  setTimeout(() => setState({ toasts: state.toasts.filter((t) => t.id !== id) }), 12000);
+  setState({ toasts: [...state.toasts, { id, text, ...more }].slice(-6) });
+  const start = () => setTimeout(() => closeToast(id), more.urgent ? 120000 : 12000);
+  // A message in a hidden tab waits until somebody can see it.
+  if (!document.hidden) return void start();
+  const seen = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', seen); start(); };
+  document.addEventListener('visibilitychange', seen);
 }
+
+type ConfigReply = { station: Station; configured: boolean; warnings: string[] };
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Take over what the server says the settings are. Parts that did not change keep their identity. */
+export function applyConfig(r: ConfigReply) {
+  const { settings, ...station } = r.station;
+  const next = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, same(v, state.settings[k]) ? state.settings[k] : v]));
+  setState({ station: same(station, state.station) ? state.station : station, settings: next, configured: r.configured, warnings: r.warnings });
+}
+export const loadConfig = () => api<ConfigReply>('config').then(applyConfig);
+/** Save the station, or only some top-level keys of it. What is left out keeps its saved value. */
+export const saveStation = async (patch: object) => applyConfig(await send('config', 'PUT', patch) as ConfigReply);
+/** Current values of a settings section, complete and inside their limits. */
+export const useSection = <T = Values>(id: string): T => useStore((s) => s.settings[id]) as T;
+/** Save only the fields given. Throws with a message that names a bad field. */
+export const saveSection = async (id: string, patch: Values) => applyConfig(await send('settings/' + id, 'PUT', patch) as ConfigReply);
+
+export const loadNotices = () => api<NoticesReply>('notices').then((notices) => setState({ notices }), () => {});
 
 /** Fetch now and on a timer. Keeps the last good data and says so when a refresh fails. */
 export function useApi<T = any>(path: string | null, seconds = 0) {
@@ -80,16 +116,39 @@ export function useNow(ms = 1000) {
   useEffect(() => { const i = setInterval(() => set(Date.now()), ms); return () => clearInterval(i); }, [ms]);
   return t;
 }
-export async function tuneRig(mhz: number, mode?: string) {
-  try { await send('rig/tune', 'POST', { mhz, mode }); toast('Radio set to ' + mhz.toFixed(4) + ' MHz'); } catch (e: any) { toast(e.message); }
+/** info is the text of the spot, which may name a mode. */
+export async function tuneRig(mhz: number, mode?: string, info?: string) {
+  try { const r = await send('rig/tune', 'POST', { mhz, mode, info }); toast(['Radio set to ' + mhz.toFixed(4) + ' MHz.', r.note].filter(Boolean).join(' ')); } catch (e: any) { toast(e.message); }
 }
+/** Functions to call for each new alert; see src/notify.ts. */
+export const onPopup = new Set<(p: Popup) => void>();
+let retryMs = 5000;
+let soon = 0;
+/** Changes often come in bursts, so the list is read once for each burst. */
+const noticesSoon = () => { clearTimeout(soon); soon = window.setTimeout(loadNotices, 150); };
 export function connectLive() {
   const es = new EventSource('/api/live');
   const on = (name: string, f: (d: any) => void) => es.addEventListener(name, (e) => f(JSON.parse((e as MessageEvent).data)));
-  const refresh = () => api('equipment').then((e) => setState({ equipment: e, packets: e.mesh.packets })).catch(() => {});
-  es.addEventListener('open', refresh);
+  let was = false;
+  es.addEventListener('open', () => {
+    retryMs = 5000;
+    api('equipment').then((e) => setState({ equipment: e, packets: e.mesh.packets })).catch(() => {});
+    loadNotices();
+    // Settings may have changed while this page was not listening.
+    if (was) loadConfig().catch(() => {});
+    was = true;
+  });
+  es.addEventListener('error', () => {
+    // The browser retries a dropped connection by itself, but gives up for good when the server refuses one.
+    if (es.readyState !== EventSource.CLOSED) return;
+    setTimeout(connectLive, retryMs);
+    retryMs = Math.min(60000, retryMs * 2);
+  });
   on('equipment', (d) => setState({ equipment: { ...state.equipment, ...d } }));
   on('decode', (d) => setState({ decodes: [d, ...state.decodes].slice(0, 300) }));
   on('mesh', (d) => setState({ packets: [d, ...state.packets].slice(0, 200) }));
   on('log', (d) => { if (d.added) toast('Contact logged. ' + d.total + ' in the log.'); });
+  on('config', () => { loadConfig().catch(() => {}); });
+  on('notice', (d) => { noticesSoon(); onPopup.forEach((f) => f(d)); });
+  on('notice-update', noticesSoon);
 }

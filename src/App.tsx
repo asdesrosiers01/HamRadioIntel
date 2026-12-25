@@ -1,22 +1,30 @@
 import { useEffect, useState } from 'react';
 import { nextSunEvent, toGrid } from '../shared/geo.ts';
 import { VHF_BANDS } from '../shared/bands.ts';
-import { MapView, theMap } from './map/MapView.tsx';
+import { MapView } from './map/MapView.tsx';
+import { flyTo, getMap } from './map/current.ts';
 import { GROUPS, LAYERS } from './map/layers.ts';
-import { api, connectLive, getState, setState, useApi, useNow, useStore, type State } from './store.ts';
+import { Gate } from './features/access/Gate.tsx';
+import type { SlotId } from './features/types.ts';
+import { startNotify } from './notify.ts';
+import { closeToast, connectLive, getState, loadConfig, setState, useApi, useNow, useStore, type State } from './store.ts';
 import { BANDS, Conditions } from './panels/Conditions.tsx';
-import { Passes, usePassAlerts, usePasses, useSatellites } from './panels/Passes.tsx';
-import { News, Radios, Spots } from './panels/Activity.tsx';
-import { StationForm } from './panels/StationForm.tsx';
+import { Passes, usePasses, useSatellites } from './panels/Passes.tsx';
+import { Radios, Spots } from './panels/Activity.tsx';
+import { Now, activeAlerts } from './panels/Now.tsx';
+import { Setup } from './panels/Setup.tsx';
+import { Boundary, Slot, hasPanels } from './panels/Slot.tsx';
 
-const TABS = ['Conditions', 'Spots', 'Passes', 'Radios', 'News', 'Station'] as const;
+const TABS: [SlotId, string][] = [['now', 'Now'], ['conditions', 'Conditions'], ['spots', 'Spots'], ['sky', 'Sky'], ['nets', 'Nets'], ['radios', 'Radios'], ['setup', 'Setup']];
 const clock = (t: number, timeZone?: string) => new Date(t).toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-export function App() {
+export const App = () => <Gate><Page /></Gate>;
+function Page() {
   const station = useStore((s) => s.station);
   const [error, setError] = useState('');
   useEffect(() => {
-    api('config').then((c) => { setState({ station: c.station, configured: c.configured }); connectLive(); }, (e) => setError('The HamRadioIntel server is not answering (' + e.message + '). Start it with npm start, then reload.'));
+    loadConfig().then(() => { if (!getState().configured) setState({ tab: 'setup', side: true }); connectLive(); }, (e) => setError('The HamRadioIntel server is not answering (' + e.message + '). Start it with npm start, then reload.'));
+    return startNotify();
   }, []);
   if (error) return <p className="boot err">{error}</p>;
   return station ? <Main /> : <p className="boot">Loading station…</p>;
@@ -24,15 +32,13 @@ export function App() {
 
 function Main() {
   const station = useStore((s) => s.station)!;
-  const configured = useStore((s) => s.configured);
   const wall = useStore((s) => s.wall);
   const toasts = useStore((s) => s.toasts);
-  const [tab, setTab] = useState<(typeof TABS)[number]>(configured ? 'Conditions' : 'Station');
-  const [side, setSide] = useState(innerWidth > 1000);
+  const tab = useStore((s) => s.tab);
+  const side = useStore((s) => s.side);
   const [layersOpen, setLayersOpen] = useState(innerWidth > 1000);
   const { sats, error } = useSatellites();
   const list = usePasses(sats, station);
-  usePassAlerts(list, station);
   useEffect(() => {
     const out = () => { if (!document.fullscreenElement && getState().wall) setState({ wall: false }); };
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setState({ wall: false }); };
@@ -41,14 +47,15 @@ function Main() {
     return () => { document.removeEventListener('fullscreenchange', out); removeEventListener('keydown', key); };
   }, []);
   return <div className={'app' + (wall ? ' wall' : '')}>
-    {wall ? <WallBar /> : <TopBar layersOpen={layersOpen} side={side} onLayers={() => setLayersOpen(!layersOpen)} onSide={() => setSide(!side)} />}
+    {wall ? <WallBar /> : <TopBar layersOpen={layersOpen} side={side} onLayers={() => setLayersOpen(!layersOpen)} onSide={() => setState({ side: !side })} />}
     <main>
       {!wall && layersOpen ? <Layers /> : null}
       <div className="mapbox"><MapView />{wall ? null : <MapTools />}<Legend /></div>
-      {!wall && side ? <aside className="side"><nav aria-label="Panels">{TABS.map((t) => <button key={t} aria-pressed={t === tab} onClick={() => setTab(t)}>{t}</button>)}</nav>
-        <div className="panel">{tab === 'Conditions' ? <Conditions /> : tab === 'Spots' ? <Spots /> : tab === 'Passes' ? <Passes sats={sats} error={error} list={list} /> : tab === 'Radios' ? <Radios openStation={() => setTab('Station')} /> : tab === 'News' ? <News /> : <StationForm />}</div></aside> : null}
+      {!wall && side ? <aside className="side"><nav aria-label="Panels">{TABS.map(([t, name]) => <button key={t} aria-pressed={t === tab} onClick={() => setState({ tab: t })}>{name}</button>)}</nav>
+        <div className="panel" key={tab}><Boundary name="This tab">{tab === 'now' ? <Now /> : tab === 'conditions' ? <><Conditions /><div className="stack more"><Slot name="conditions" /></div></> : tab === 'spots' ? <Spots /> : tab === 'sky' ? <Passes sats={sats} error={error} list={list} />
+          : tab === 'nets' ? <div className="stack">{hasPanels('nets') ? <Slot name="nets" /> : <p className="dim">No net lists yet.</p>}</div> : tab === 'radios' ? <Radios openStation={() => setState({ tab: 'setup' })} /> : <Setup />}</Boundary></div></aside> : null}
     </main>
-    <div className="toasts" role="status">{toasts.map((t) => <div key={t.id}>{t.text}</div>)}</div>
+    <div className="toasts" role="status">{toasts.filter((t) => !wall || t.urgent || !t.title).map((t) => <div key={t.id} className={t.urgent ? 'urgent' : ''} role={t.urgent ? 'alert' : undefined}>{t.title ? <b>{t.title}</b> : null}<span>{t.text}</span><button aria-label="Close message" onClick={() => closeToast(t.id)}>×</button></div>)}</div>
   </div>;
 }
 
@@ -59,6 +66,8 @@ function Clock() {
 function TopBar({ layersOpen, side, onLayers, onSide }: { layersOpen: boolean; side: boolean; onLayers: () => void; onSide: () => void }) {
   const st = useStore((s) => s.station)!;
   const solar = useApi('solar', 120).data;
+  const notices = useStore((s) => s.notices);
+  const alerts = activeAlerts(notices?.active);
   const minute = Math.floor(useNow(30000) / 60000);
   const [sun, setSun] = useState<ReturnType<typeof nextSunEvent>>(null);
   useEffect(() => setSun(nextSunEvent(st, minute * 60000)), [st, minute]);
@@ -71,6 +80,7 @@ function TopBar({ layersOpen, side, onLayers, onSide }: { layersOpen: boolean; s
       {sun ? <span>{sun.type === 'sunrise' ? 'Sunrise' : 'Sunset'} <b>{new Date(sun.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b></span> : null}
       {solar ? <><span>SFI <b>{solar.sfi ?? 'n/a'}</b></span><span>Kp <b>{solar.kp ?? 'n/a'}</b></span><span>X-ray <b>{solar.xrayClass ?? 'n/a'}</b></span></> : null}
     </div>
+    <button className={alerts.some((a) => a.level === 'urgent') ? 'urgent' : ''} onClick={() => setState({ tab: 'now', side: true })}>Alerts{alerts.length ? ' ' + alerts.length : ''}</button>
     <button onClick={startWall}>Wall map</button>
     <button aria-pressed={side} onClick={onSide}>Panel</button>
   </header>;
@@ -90,7 +100,7 @@ function Layers() {
       return <div className="layer" key={l.id}><label title={l.about}><input type="checkbox" checked={!!on[l.id]} onChange={(e) => setState({ layers: { ...on, [l.id]: e.target.checked } })} /><span>{l.name}</span>
         {s?.state === 'loading' ? <small>Loading</small> : s?.state === 'empty' ? <small>None now</small> : s?.state === 'error' ? <small className="err">Unavailable</small> : s?.note && s.note.length < 9 ? <small>{s.note}</small> : null}</label>
         {on[l.id] ? <div className="about">{s?.state === 'error' ? <p className="err">{s.note}</p> : null}<p>{l.about}</p>{s?.note && s.state === 'ok' && s.note.length >= 9 ? <p>{s.note}</p> : null}{l.credit ? <p>Source: {l.credit}</p> : null}
-          {theMap?.getLayer(l.id) && l.id !== 'night' ? <label className="slider">Opacity<input type="range" min="0.1" max="1" step="0.05" value={opacity[l.id] ?? 0.7} onChange={(e) => setState({ opacity: { ...opacity, [l.id]: Number(e.target.value) } })} /></label> : null}</div> : null}</div>;
+          {getMap()?.getLayer(l.id) && l.id !== 'night' ? <label className="slider">Opacity<input type="range" min="0.1" max="1" step="0.05" value={opacity[l.id] ?? 0.7} onChange={(e) => setState({ opacity: { ...opacity, [l.id]: Number(e.target.value) } })} /></label> : null}</div> : null}</div>;
     })}</section> : null; })}
   </aside>;
 }
@@ -101,7 +111,7 @@ function MapTools() {
   return <div className="tools">
     <select aria-label="Base map" value={base} onChange={(e) => setState({ base: e.target.value as State['base'] })}><option value="dark">Dark map</option><option value="earth">Earth from space</option><option value="streets">Streets</option></select>
     <button aria-pressed={globe} onClick={() => setState({ globe: !globe })}>Globe</button>
-    <button onClick={() => { const s = getState().station; if (s) theMap?.flyTo({ center: [s.lon, s.lat], zoom: 8 }); }}>Go to station</button>
+    <button onClick={() => { const s = getState().station; if (s) flyTo(s.lat, s.lon, 8); }}>Go to station</button>
     {uses('band') ? <select aria-label="HF band" value={band} onChange={(e) => setState({ band: e.target.value })}>{BANDS.map((b) => <option key={b}>{b}</option>)}</select> : null}
     {uses('vband') ? <select aria-label="VHF/UHF band" value={vband} onChange={(e) => setState({ vband: e.target.value })}>{VHF_BANDS.map((b) => <option key={b.id}>{b.id}</option>)}</select> : null}
   </div>;
@@ -118,8 +128,9 @@ const CITIES: [string, string][] = [['Honolulu', 'Pacific/Honolulu'], ['Los Ange
 function WallBar() {
   const now = useNow();
   const [xs, setXs] = useState<{ x: number; h: number }[]>([]);
+  const urgent = activeAlerts(useStore((s) => s.notices)?.active).filter((a) => a.level === 'urgent');
   useEffect(() => {
-    const map = theMap;
+    const map = getMap();
     if (!map) return;
     const mark = () => setXs(Array.from({ length: 24 }, (_, i) => i - 12).map((h) => ({ x: map.project([h * 15, 0]).x, h })));
     const fit = () => { map.resize(); map.jumpTo({ center: [0, 18], zoom: Math.log2(innerWidth / 512) }); mark(); };
@@ -132,5 +143,6 @@ function WallBar() {
     <div className="hours">{xs.map(({ x, h }) => { const t = new Date(now + h * 3600000).getUTCHours(); return <span key={h} style={{ left: x }} className={t < 6 || t >= 18 ? 'pm' : ''}>{String(t).padStart(2, '0')}</span>; })}</div>
     <div className="wallrow"><Clock />{CITIES.map(([c, z]) => <div className="city" key={c}><b>{clock(now, z).slice(0, 5)}</b><span>{c}</span></div>)}
       <button onClick={() => { setState({ wall: false }); if (document.fullscreenElement) document.exitFullscreen(); }}>Exit wall map</button></div>
+    {urgent.length ? <div className="wallalerts" role="alert">{urgent.map((a) => <b key={a.id}>{a.title}</b>)}</div> : null}
   </div>;
 }

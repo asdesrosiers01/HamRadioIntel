@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { fromGrid, toGrid } from '../../shared/geo.ts';
-import type { Antenna, Station } from '../../shared/types.ts';
-import { theMap } from '../map/MapView.tsx';
-import { api, send, setState, toast, useStore } from '../store.ts';
+import type { Antenna, StationBasics as Station } from '../../shared/types.ts';
+import { getMap } from '../map/current.ts';
+import { api, saveStation, send, setState, toast, useStore } from '../store.ts';
 
 const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="field"><span>{label}</span>{children}</label>;
 function Num({ label, value, onChange, optional }: { label: string; value: number | undefined; onChange: (v: number | undefined) => void; optional?: boolean }) {
@@ -24,11 +24,17 @@ export function StationForm() {
   const ant = (i: number, p: Partial<Antenna>) => patch({ antennas: s.antennas.map((a, j) => (j === i ? { ...a, ...p } : a)) });
   const place = (lat: number, lon: number) => { set((x) => ({ ...x, lat, lon })); setGrid(toGrid(lat, lon)); setRev((r) => r + 1); };
   const save = async () => {
-    try { const r: any = await send('config', 'PUT', { ...s, notify: saved.notify }); setState({ station: r.station, configured: true }); setMsg('Saved.'); } catch (e: any) { setMsg(e.message); }
+    // notify belongs to the Sky tab. Left out, it keeps its saved value.
+    const { notify, ...mine } = s;
+    try { await saveStation({ ...mine, place: mine.place ?? '' }); setMsg('Saved.'); } catch (e: any) { setMsg(e.message); }
   };
   const importLog = async (f?: File) => {
     if (!f) return;
-    try { const r: any = await send('log', 'POST', { adif: await f.text() }); toast(r.added + ' contacts added' + (r.skipped ? ', ' + r.skipped + ' skipped (no grid or date)' : '') + '.'); setState({ layers: { ...layersNow(), log: true } }); } catch (e: any) { toast(e.message); }
+    try {
+      const r: any = await send('log', 'POST', { adif: await f.text() });
+      toast([r.added + ' added, ' + r.updated + ' updated.', r.noLocation && r.noLocation + ' have no location, so they are in the log but not on the map.', r.skipped && r.skipped + ' skipped (no callsign or date).', r.credits && r.credits + ' new LoTW credits.'].filter(Boolean).join(' '));
+      setState({ layers: { ...layersNow(), log: true } });
+    } catch (e: any) { toast(e.message); }
   };
   const layers = useStore((x) => x.layers);
   const layersNow = () => layers;
@@ -57,7 +63,7 @@ export function StationForm() {
       <Field label="Place name"><input value={s.place ?? ''} onChange={(e) => patch({ place: e.target.value })} /></Field>
       <Field label="Grid square"><input value={grid} onChange={(e) => { setGrid(e.target.value); const p = e.target.value.length >= 4 ? fromGrid(e.target.value) : null; if (p) { set({ ...s, ...p }); setRev(rev + 1); } }} /></Field>
       <div className="two" key={'ll' + rev}><Num label="Latitude" value={s.lat} onChange={(v) => { if (v !== undefined) { patch({ lat: v }); setGrid(toGrid(v, s.lon)); } }} /><Num label="Longitude" value={s.lon} onChange={(v) => { if (v !== undefined) { patch({ lon: v }); setGrid(toGrid(s.lat, v)); } }} /></div>
-      <button type="button" onClick={() => { toast('Click your location on the map.'); theMap?.once('click', (e) => place(Math.round(e.lngLat.lat * 1e4) / 1e4, Math.round(e.lngLat.wrap().lng * 1e4) / 1e4)); }}>Pick on map</button>
+      <button type="button" onClick={() => { toast('Click your location on the map.'); getMap()?.once('click', (e) => place(Math.round(e.lngLat.lat * 1e4) / 1e4, Math.round(e.lngLat.wrap().lng * 1e4) / 1e4)); }}>Pick on map</button>
       <p className="dim">Stored only on this computer. Weather services get it rounded to about 10 km; spotting services get your callsign and grid square.</p>
     </section>
     <section><h2>Radios</h2>{s.radios.map((r, i) => <fieldset key={r.id}>

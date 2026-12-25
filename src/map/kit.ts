@@ -6,7 +6,7 @@ import { api, getState } from '../store.ts';
 import { footprintKm, locate, track, type Sat } from '../sats.ts';
 import { gridImage, type RGBA } from './overlay.ts';
 
-/** Feature properties: t = title, d = detail lines, u = link, mhz + mode = tunable. */
+/** Feature properties: t = title, d = detail lines, u = link, mhz + mode + info (spot text) = tunable. */
 export type F = { type: 'Feature'; geometry: any; properties: Record<string, any> };
 export const pt = (lon: number, lat: number, properties: Record<string, any>): F => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties });
 export const ln = (coordinates: [number, number][], properties: Record<string, any> = {}): F => ({ type: 'Feature', geometry: { type: 'LineString', coordinates }, properties });

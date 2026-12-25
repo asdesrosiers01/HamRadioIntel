@@ -5,12 +5,15 @@ import { api, getState } from '../store.ts';
 import { loadSats } from '../sats.ts';
 import { nightImage, ramp, WORLD, type RGBA } from './overlay.ts';
 import { AIRPORTS, AIR_ROUTES, CHOKEPOINTS } from './static.ts';
+import { FEATURES } from '../features/index.ts';
 import { ago, clustered, dot, gibs, gridLayer, halo, here, isLine, isPoint, label, lines, ln, notPoint, pt, range, raster, satellites, tag, vector, type F, type Handle, type Spec } from './kit.ts';
 
 export type LayerDef = {
   id: string; name: string; group: string; about: string; credit?: string;
   /** Seconds between refreshes; also refreshed when the map moves (onMove) or a chosen setting changes (uses). */
   every?: number; tickMs?: number; onMove?: boolean; uses?: ('band' | 'vband' | 'mode')[];
+  /** Settings sections it reads; refreshed when one changes. */
+  sections?: string[];
   legend?: { color: string; label: string }[];
   make: (map: MlMap, id: string) => Handle;
 };
@@ -71,21 +74,21 @@ const ON_AIR: LayerDef[] = [
     make: vector(spotStyle, async () => spotLines(await reports('mine'))) },
   { id: 'area', name: 'Signals from my area', group: 'On the air', every: 330, uses: ['band'], legend: bandLegend, credit: 'PSK Reporter; WSPR.live', about: 'What stations within about 150 km are working now on the selected band. The best real-world check on propagation.',
     make: vector(spotStyle, async () => spotLines((await reports('area')).filter((s) => s.band === getState().band))) },
-  { id: 'decodes', name: 'WSJT-X decodes', group: 'On the air', every: 60, about: 'Stations decoded by WSJT-X on this computer. Turn the link on under Station.',
+  { id: 'decodes', name: 'WSJT-X decodes', group: 'On the air', every: 60, about: 'Stations decoded by WSJT-X on this computer. Turn the link on under Setup.',
     make: vector([dot('#338ced', 5), tag()], async () => getState().decodes.filter((d) => d.lat !== null).map((d) =>
       pt(d.lon!, d.lat!, { n: d.call, t: d.call, d: lines(d.message, d.snr + ' dB', range({ lat: d.lat!, lon: d.lon! }), ago(d.time)) }))) },
-  { id: 'log', name: 'My logbook', group: 'On the air', every: 300, credit: 'Your ADIF file', about: 'Contacts from an imported ADIF log. Import one under Station.',
-    make: vector([dot(bandColor, 4)], async () => (await api<any[]>('log')).slice(0, 20000).map((q) =>
+  { id: 'log', name: 'My logbook', group: 'On the air', every: 300, credit: 'Your ADIF file', about: 'Contacts from an imported ADIF log. Import one under Setup.',
+    make: vector([dot(bandColor, 4)], async () => (await api<any[]>('log')).filter((q) => q.lat !== null && q.lon !== null).slice(0, 20000).map((q) =>
       pt(q.lon, q.lat, { b: q.band, t: q.call, d: lines([q.band, q.mode].join(' '), new Date(q.time).toISOString().slice(0, 16).replace('T', ' ') + ' UTC', q.country, range(q)) }))) },
   { id: 'dx', name: 'DX spots', group: 'On the air', every: 60, credit: 'DX Summit', about: 'Latest DX cluster spots. Positions are the centre of the country or call area.',
     make: vector([dot(bandColor, 5), tag()], async () => (await api<any[]>('dx')).map((s) =>
-      pt(s.lon, s.lat, { b: s.band, n: s.call, t: s.call, d: lines(mhzText(s.khz), s.info, s.country, 'Spotted by ' + s.de + ', ' + ago(s.time), range(s)), mhz: s.khz / 1000 }))) },
+      pt(s.lon, s.lat, { b: s.band, n: s.call, t: s.call, d: lines(mhzText(s.khz), s.info, s.country, 'Spotted by ' + s.de + ', ' + ago(s.time), range(s)), mhz: s.khz / 1000, info: s.info }))) },
   { id: 'pota', name: 'Parks on the Air', group: 'On the air', every: 60, credit: 'pota.app', about: 'Live park activations.',
     make: vector([dot('#0aac23', 5.5), tag(['get', 'n'], 3)], async () => (await api<any[]>('pota')).map((s) =>
       pt(s.lon, s.lat, { n: s.call, t: s.call + ' at ' + s.ref, d: lines(s.name + ', ' + s.where, mhzText(s.khz) + ' ' + s.mode, s.note, ago(s.time), range(s)), mhz: s.khz / 1000, mode: s.mode, u: 'https://pota.app/#/park/' + encodeURIComponent(s.ref) }))) },
   { id: 'sota', name: 'Summits on the Air', group: 'On the air', every: 60, credit: 'DX Summit', about: 'Summit references seen in DX cluster spots, placed at the country, not the peak. A partial list: SOTA does not let AI-written apps use its API without approval.',
     make: vector([dot('#e76624', 5.5), tag()], async () => (await api<any[]>('summits')).map((s) =>
-      pt(s.lon, s.lat, { n: s.call, t: s.call + ' on ' + s.summit, d: lines(mhzText(s.khz), s.info, ago(s.time)), mhz: s.khz / 1000 }))) },
+      pt(s.lon, s.lat, { n: s.call, t: s.call + ' on ' + s.summit, d: lines(mhzText(s.khz), s.info, ago(s.time)), mhz: s.khz / 1000, info: s.info }))) },
   { id: 'heat', name: 'Activity heat map', group: 'On the air', every: 600, uses: ['band'], credit: 'WSPR.live', about: 'Where WSPR signals on the selected band came from in the last 30 minutes.',
     make: vector([{ slot: 'fill', type: 'heatmap', paint: {
       'heatmap-weight': ['interpolate', ['linear'], ['ln', ['get', 'w']], 0, 0.05, 7, 1], 'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 0, 12, 5, 45], 'heatmap-opacity': 0.75,
@@ -97,7 +100,7 @@ const ON_AIR: LayerDef[] = [
       const on = fi < 0 ? -1 : beaconOn(fi, Date.now());
       return BEACONS.map(([c, lat, lon, place], i) => pt(lon, lat, { on: i === on, n: c, t: c, d: lines(place, range({ lat, lon }), i === on && 'On the air now, ' + BEACON_FREQS[fi] + ' MHz'), ...(fi >= 0 ? { mhz: BEACON_FREQS[fi], mode: 'CW' } : {}) }));
     }) },
-  { id: 'repeaters', name: 'Repeaters', group: 'On the air', credit: 'hearham.com', about: 'Open repeater listings worldwide. Check locally before relying on one. Export nearby ones for programming under Station.',
+  { id: 'repeaters', name: 'Repeaters', group: 'On the air', credit: 'hearham.com', about: 'Open repeater listings worldwide. Check locally before relying on one. Export nearby ones for programming under Setup.',
     make: vector(clustered('#1757ac', dot(['case', ['get', 'up'], '#6aabf1', '#666666'], 4.5), 8), async () => (await api<any[]>('repeaters')).map((r) =>
       pt(r.lon, r.lat, { up: r.up, n: r.call, t: r.call + ' ' + r.mhz.toFixed(4), d: lines(r.city, r.mode + (r.offset ? ', offset ' + (r.offset > 0 ? '+' : '') + r.offset.toFixed(2) + ' MHz' : ''), r.tone && 'Tone ' + r.tone, r.group && r.group + ' ' + r.node, !r.up && 'Listed as off the air', range(r)) })),
     { cluster: true, clusterRadius: 45, clusterMaxZoom: 8 }) },
@@ -176,9 +179,9 @@ const SKY: LayerDef[] = [
       ];
     }) },
   { id: 'iss', name: 'International Space Station', group: 'Sky', every: 7200, tickMs: 1000, credit: 'CelesTrak', about: 'Live position, footprint, the last 30 minutes of track and the next orbit.',
-    make: satellites(async () => (await loadSats('stations')).filter((s) => s.id === 25544), { color: '#f2b84b', radius: 7, label: true, trails: () => true, hint: 'See Passes for times and frequencies' }) },
-  { id: 'amsat', name: 'Amateur satellites', group: 'Sky', every: 7200, tickMs: 2000, credit: 'CelesTrak; SatNOGS', about: 'All amateur satellites. Tracks and footprints are drawn for the ones you follow; choose them under Passes.',
-    make: satellites(async () => (await loadSats('amateur')).filter((s) => s.id !== 25544), { color: '#00a888', radius: 5, label: true, trails: (s) => here().notify.satellites.includes(s.name), hint: 'See Passes for times and frequencies' }) },
+    make: satellites(async () => (await loadSats('stations')).filter((s) => s.id === 25544), { color: '#f2b84b', radius: 7, label: true, trails: () => true, hint: 'See Sky for times and frequencies' }) },
+  { id: 'amsat', name: 'Amateur satellites', group: 'Sky', every: 7200, tickMs: 2000, credit: 'CelesTrak; SatNOGS', about: 'All amateur satellites. Tracks and footprints are drawn for the ones you follow; choose them under Sky.',
+    make: satellites(async () => (await loadSats('amateur')).filter((s) => s.id !== 25544), { color: '#00a888', radius: 5, label: true, trails: (s) => here().notify.satellites.includes(s.name), hint: 'See Sky for times and frequencies' }) },
   { id: 'starlink', name: 'Starlink satellites', group: 'Sky', every: 7200, tickMs: 6000, credit: 'CelesTrak', about: 'Every Starlink satellite, updated every few seconds.',
     make: satellites(() => loadSats('starlink'), { color: '#9887ef', radius: 1.7, label: false, trails: () => false, hint: '' }) },
 ];
@@ -296,5 +299,5 @@ const REFERENCE: LayerDef[] = [
       return [...a.features.map((f: any) => ({ ...f, properties: { c: true } })), ...b.features.map((f: any) => ({ ...f, properties: { c: false } }))];
     }) },
 ];
-export const LAYERS = [...ON_AIR, ...PROPAGATION, ...SKY, ...WEATHER, ...AWARENESS, ...REFERENCE];
+export const LAYERS: LayerDef[] = [...ON_AIR, ...PROPAGATION, ...SKY, ...WEATHER, ...AWARENESS, ...REFERENCE, ...FEATURES.flatMap((f) => f.layers ?? [])];
 export const GROUPS = [...new Set(LAYERS.map((l) => l.group))];

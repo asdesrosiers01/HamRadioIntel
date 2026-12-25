@@ -3,7 +3,7 @@ import { station } from './config.ts';
 import { ionosphere } from './feeds/space.ts';
 import { wsprTruth } from './feeds/spots.ts';
 import { HF_BANDS, MODES, type Mode } from '../shared/bands.ts';
-import { distanceKm } from '../shared/geo.ts';
+import { distanceKm, type LatLon } from '../shared/geo.ts';
 import { REGIONS, coverageGrid, ionoAt, predictPath, reliability } from '../shared/propagation.ts';
 import type { Antenna } from '../shared/types.ts';
 
@@ -22,6 +22,24 @@ export const grid = (band: string) => memo('grid' + band, 300, async () => {
   return { band, grid: coverageGrid({ tx: s, mhz: b.mhz, powerW: watts, iono: await ionosphere(), txAnt: ant, rxAnt: REFERENCE, noise: NOISE }) };
 });
 
+const FRESH = 3 * 3600000;
+const basisOk = (b: { solarAt: number | null; soundings: number }) => b.soundings >= 3 || (b.solarAt !== null && Date.now() - b.solarAt < FRESH);
+let paths = { time: 0, cache: new Map<string, any>() };
+/**
+ * Chance (0 to 100) that a typical station at target can read you now, from the model alone. An unknown mode is
+ * judged as SSB. basisOk is false when the model has neither recent solar data nor three live ionosondes,
+ * and the chance is then a guess.
+ */
+export async function pathNow(target: LatLon, mhz: number, mode?: string): Promise<{ chance: number; basisOk: boolean }> {
+  const iono = await ionosphere();
+  if (paths.time !== iono.time) paths = { time: iono.time, cache: new Map() };
+  const { s, ant, watts } = hf();
+  const { snr } = predictPath({ tx: s, rx: target, mhz, powerW: watts, iono, txAnt: ant, rxAnt: REFERENCE, noise: NOISE, cache: paths.cache });
+  const m = (mode ?? '').toUpperCase();
+  const need = m === 'CW' ? MODES.CW : m === 'WSPR' ? MODES.WSPR : /^(FT\d|JT|JS8|Q65|FST4|MSK|PSK|MFSK)/.test(m) ? MODES.FT8 : MODES.SSB;
+  return { chance: Math.round(100 * reliability(snr, need)), basisOk: basisOk(iono.basis) };
+}
+
 /** Best reliability per band and region, per mode, for now or for each of the next 24 hours. */
 export const outlook = () => memo('outlook', 300, async () => {
   const iono = await ionosphere();
@@ -33,7 +51,7 @@ export const outlook = () => memo('outlook', 300, async () => {
   const start = Math.floor(iono.time / 3600000) * 3600000;
   const here = ionoAt(s, iono);
   return {
-    time: iono.time, bands: HF_BANDS.map((b) => b.id), regions: REGIONS.map(({ id, name }) => ({ id, name })), soundings: iono.soundings.length,
+    time: iono.time, bands: HF_BANDS.map((b) => b.id), regions: REGIONS.map(({ id, name }) => ({ id, name })), soundings: iono.soundings.length, basisOk: basisOk(iono.basis),
     now: { SSB: pct(now, 'SSB'), CW: pct(now, 'CW'), FT8: pct(now, 'FT8') },
     hours: Array.from({ length: 24 }, (_, h) => ({ t: start + h * 3600000, ft8: pct(at(start + h * 3600000, new Map()), 'FT8') })),
     here: { fof2: here.fof2, muf: here.fof2 * here.m3000 },

@@ -85,7 +85,7 @@ test('ADIF import', () => {
   assert.equal(r.skipped, 1);
   assert.equal(r.qsos[0].time, Date.UTC(2024, 0, 2, 3, 4));
   assert.equal(r.qsos[1].band, '20m');
-  near(r.qsos[1].lon, -71.25, 1e-6);
+  near(r.qsos[1].lon!, -71.25, 1e-6);
 });
 test('MeshCore frames survive splitting and noise', () => {
   const f = new MeshFrames();

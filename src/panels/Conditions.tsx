@@ -42,7 +42,7 @@ export function Conditions() {
             {d.bands.map((b: string, i: number) => <div key={b} className="dayrow"><span>{b}</span>{d.hours.map((h: any) => { const p = h.ft8[i][ri]; return <i key={h.t} style={{ background: p < 10 ? 'var(--line)' : heat(p).background }} title={b + ' at ' + new Date(h.t).toISOString().slice(11, 16) + ' UTC: ' + p + '%'} />; })}</div>)}
             <div className="dayrow axis"><span>UTC</span>{d.hours.map((h: any, i: number) => <i key={h.t}>{i % 4 === 0 ? new Date(h.t).toISOString().slice(11, 13) : ''}</i>)}</div>
           </div>
-          <p className="dim">Overhead at your station: foF2 {d.here.fof2.toFixed(1)} MHz, MUF {d.here.muf.toFixed(1)} MHz. Uses {d.soundings} live ionosondes and your {d.antenna}. Later hours lean on climatology. Well-equipped DX stations will hear you 10 dB or more beyond this.</p>
+          <p className="dim">{d.basisOk ? null : 'No recent solar data or ionosondes could be read, so these numbers are a guess. '}Overhead at your station: foF2 {d.here.fof2.toFixed(1)} MHz, MUF {d.here.muf.toFixed(1)} MHz. Uses {d.soundings} live ionosondes and your {d.antenna}. Later hours lean on climatology. Well-equipped DX stations will hear you 10 dB or more beyond this.</p>
         </>}
       </section>
       <section>

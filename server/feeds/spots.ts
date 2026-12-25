@@ -8,6 +8,8 @@ import { HF_BANDS, bandOf } from '../../shared/bands.ts';
 export type Spot = {
   time: number; tx: string; rx: string; txLat: number; txLon: number; rxLat: number; rxLon: number;
   mhz: number; band: string; mode: string; snr: number | null; powerDbm?: number; km?: number;
+  /** Locators as reported, or ''. */
+  txGrid: string; rxGrid: string;
 };
 const utc = (s: string) => Date.parse(s.replace(' ', 'T') + (/Z$/.test(s) ? '' : 'Z'));
 
@@ -16,10 +18,11 @@ async function wspr<T = any>(sql: string, ttl: number): Promise<T[]> {
   return r.data;
 }
 const bandId = (code: number) => HF_BANDS.find((b) => b.wspr === Number(code))?.id;
-const COLS = 'toUnixTimestamp(time), tx_sign, rx_sign, tx_lat, tx_lon, rx_lat, rx_lon, frequency, snr, power, distance';
+const COLS = 'toUnixTimestamp(time), tx_sign, rx_sign, tx_lat, tx_lon, rx_lat, rx_lon, frequency, snr, power, distance, tx_loc, rx_loc';
 const toSpot = (r: any[]): Spot => ({
   time: r[0] * 1000, tx: r[1], rx: r[2], txLat: r[3], txLon: r[4], rxLat: r[5], rxLon: r[6], mhz: Number(r[7]) / 1e6,
   band: bandOf(Number(r[7]) / 1e6)?.id ?? '', mode: 'WSPR', snr: r[8], powerDbm: r[9], km: r[10],
+  txGrid: String(r[11] ?? ''), rxGrid: String(r[12] ?? ''),
 });
 
 export function wsprMine(hours = 24) {
@@ -62,7 +65,7 @@ export async function psk(kind: 'mine' | 'area'): Promise<Spot[]> {
     ? 'callsign=' + encodeURIComponent(s.callsign) + '&flowStartSeconds=-21600&rptlimit=2000'
     : 'callsign=' + toGrid(s.lat, s.lon, 4) + '&modify=grid&flowStartSeconds=-900&rptlimit=1500';
   // PSK Reporter asks clients not to query more than once every five minutes.
-  const xml = await text('https://retrieve.pskreporter.info/query?rronly=1&' + q, { feed: 'PSK Reporter', ttl: 330 });
+  const xml = await text('https://retrieve.pskreporter.info/query?rronly=1&' + q, { feed: 'PSK Reporter', ttl: 330, check: (b) => { if (!b.includes('<receptionReports')) throw new Error('The reply was not in the expected form'); } });
   const reports: any[] = attr.parse(xml).receptionReports?.receptionReport ?? [];
   return reports.flatMap((r) => {
     const a = fromGrid(String(r.senderLocator ?? '').slice(0, 6));
@@ -72,7 +75,7 @@ export async function psk(kind: 'mine' | 'area'): Promise<Spot[]> {
     return [{
       time: Number(r.flowStartSeconds) * 1000, tx: String(r.senderCallsign), rx: String(r.receiverCallsign),
       txLat: a.lat, txLon: a.lon, rxLat: b.lat, rxLon: b.lon, mhz, band: bandOf(mhz)?.id ?? '', mode: String(r.mode ?? ''),
-      snr: r.sNR === undefined ? null : Number(r.sNR),
+      snr: r.sNR === undefined ? null : Number(r.sNR), txGrid: String(r.senderLocator ?? ''), rxGrid: String(r.receiverLocator ?? ''),
     }];
   });
 }

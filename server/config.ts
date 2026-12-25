@@ -1,21 +1,46 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+// The station and every settings section, kept in one local file that git ignores.
+import { copyFile, constants, readFile } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
 import path from 'node:path';
-import type { Antenna, Radio, Station } from '../shared/types.ts';
+import { SECTIONS } from '../shared/features/index.ts';
+import { parseSection, type Values } from '../shared/sections.ts';
+import type { Antenna, Radio, Station, StationBasics as Basics } from '../shared/types.ts';
+import { atomicWrite } from './cache.ts';
 
 const LOCAL = path.resolve(process.env.HRI_CONFIG ?? 'config/station.local.json');
 const EXAMPLE = path.resolve('config/station.example.json');
 let current: Station;
 let configured = false;
+/** The file as read, so that keys this version does not know survive a save. */
+let onDisk: Record<string, any> | null = null;
+let broken = false;
+let fileWarning = '';
+const sectionWarnings = new Map<string, string[]>();
 
 export const station = () => current;
 export const isConfigured = () => configured;
+/** Problems to show on the page. */
+export const configWarnings = () => [...(fileWarning ? [fileWarning] : []), ...[...sectionWarnings.values()].flat()];
 /** Location as sent to outside services: 0.1 degree, roughly 10 km. */
 export const publicLocation = () => ({ lat: Math.round(current.lat * 10) / 10, lon: Math.round(current.lon * 10) / 10 });
+/** Current values of a settings section. Always complete and inside their limits. */
+export const section = <T = Values>(id: string): T => {
+  const v = current.settings[id];
+  if (!v) throw new Error('No settings section ' + id);
+  return v as T;
+};
+
+/**
+ * Emits 'change' with a Set of what changed: callsign, location, radios, antennas, notify, rigctld, wsjtx,
+ * meshcore, or section:<id>.
+ */
+export const changes = new EventEmitter();
+changes.setMaxListeners(50);
 
 const CALL = /^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,4}[A-Z](\/[A-Z0-9]{1,4})?$/;
 export const validCall = (s: string) => CALL.test(s);
 
-export function parseStation(raw: any): Station {
+export function parseStation(raw: any): Basics {
   const fail = (m: string): never => { throw new Error(m); };
   const num = (v: unknown, name: string, lo: number, hi: number): number =>
     typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : fail(name + ' must be a number from ' + lo + ' to ' + hi);
@@ -61,22 +86,117 @@ export function parseStation(raw: any): Station {
   };
 }
 
-export async function loadConfig() {
-  try {
-    current = parseStation(JSON.parse(await readFile(LOCAL, 'utf8')));
-    configured = true;
-  } catch (e: any) {
-    if (e?.code !== 'ENOENT') console.error('Ignoring ' + LOCAL + ': ' + e.message);
-    current = parseStation(JSON.parse(await readFile(EXAMPLE, 'utf8')));
-  }
+const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+function readSections(raw: unknown): Station['settings'] {
+  sectionWarnings.clear();
+  const from = isObject(raw) ? raw : {};
+  if (raw !== undefined && !isObject(raw)) sectionWarnings.set('', ['The saved settings for alerts and features are not readable. The defaults are used.']);
+  return Object.fromEntries(SECTIONS.map((s) => {
+    const { values, warnings } = parseSection(s, Object.hasOwn(from, s.id) ? from[s.id] : undefined, 'lenient');
+    if (warnings.length) sectionWarnings.set(s.id, [...warnings.map((w) => w + '. The default is used.'), ...(s.fields.some((f) => f.connects) ? [s.title + ': its connections are off until you save it again.'] : [])]);
+    return [s.id, values];
+  }));
 }
 
-export async function saveConfig(raw: unknown): Promise<Station> {
-  const next = parseStation(raw);
-  await mkdir(path.dirname(LOCAL), { recursive: true });
-  await writeFile(LOCAL + '.tmp', JSON.stringify(next, null, 2) + '\n');
-  await rename(LOCAL + '.tmp', LOCAL);
-  current = next;
-  configured = true;
-  return next;
+export async function loadConfig() {
+  onDisk = null;
+  configured = broken = false;
+  fileWarning = '';
+  let raw: any;
+  try {
+    raw = JSON.parse(await readFile(LOCAL, 'utf8'));
+    if (!isObject(raw)) throw new Error('it holds no settings');
+    // Sections can be saved before the station itself is entered.
+    const early = raw.callsign === undefined && raw.lat === undefined && raw.lon === undefined && isObject(raw.settings);
+    if (!early) {
+      current = { ...parseStation(raw), settings: {} };
+      configured = true;
+    }
+    onDisk = raw;
+  } catch (e: any) {
+    if (e?.code !== 'ENOENT') {
+      broken = true;
+      fileWarning = 'Your settings file could not be used: ' + e.message + '. The example station is shown. Your file is kept as a copy when you save.';
+      console.error('Could not use ' + LOCAL + ': ' + e.message);
+    }
+  }
+  if (!configured) current = { ...parseStation(JSON.parse(await readFile(EXAMPLE, 'utf8'))), settings: {} };
+  current.settings = readSections(onDisk?.settings);
 }
+
+/** Copies a file the first time. false when there is nothing to copy. */
+async function keepCopy(to: string): Promise<boolean> {
+  try { await copyFile(LOCAL, to, constants.COPYFILE_EXCL); return true; } catch (e: any) {
+    if (e.code === 'EEXIST') return true;
+    if (e.code === 'ENOENT') return false;
+    throw new Error('The old settings file could not be copied, so nothing was saved: ' + e.message);
+  }
+}
+async function store(basics: Basics | null, settings: Record<string, any>) {
+  let note = '';
+  if (broken) {
+    const copy = LOCAL + '.broken-' + new Date().toISOString().replace(/[:.]/g, '-');
+    if (await keepCopy(copy)) note = 'Your old settings file could not be read. It is kept as ' + path.basename(copy) + '.';
+  } else if (onDisk && !Object.hasOwn(onDisk, 'settings')) await keepCopy(LOCAL + '.before-0.2');
+  const old = onDisk ?? {};
+  const next: Record<string, any> = { ...old, ...basics, settings };
+  if (basics) for (const k of ['notify', 'integrations'] as const) next[k] = { ...(isObject(old[k]) ? old[k] : {}), ...basics[k] };
+  await atomicWrite(LOCAL, JSON.stringify(next, null, 2) + '\n');
+  onDisk = JSON.parse(JSON.stringify(next));
+  broken = false;
+  if (note || !fileWarning.startsWith('Your old')) fileWarning = note;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+function replaceCurrent(next: Station) {
+  const old = current;
+  const keys = new Set<string>();
+  if (old.callsign !== next.callsign) keys.add('callsign');
+  if (old.lat !== next.lat || old.lon !== next.lon) keys.add('location');
+  for (const k of ['radios', 'antennas', 'notify'] as const) if (!same(old[k], next[k])) keys.add(k);
+  for (const k of ['rigctld', 'wsjtx', 'meshcore'] as const) if (!same(old.integrations[k], next.integrations[k])) keys.add(k);
+  for (const s of SECTIONS) if (!same(old.settings[s.id], next.settings[s.id])) keys.add('section:' + s.id);
+  current = next;
+  if (keys.size) changes.emit('change', keys);
+}
+
+// Two pages can save at once, so saves run one at a time.
+let queue: Promise<unknown> = Promise.resolve();
+const inTurn = <T,>(job: () => Promise<T>): Promise<T> => { const p = queue.then(job); queue = p.catch(() => {}); return p; };
+
+/**
+ * Save the station. A missing key keeps its saved value, also one level down in notify and integrations, so
+ * a page from an older version cannot erase what it does not know. Sections are saved with saveSection.
+ */
+export const saveConfig = (raw: unknown): Promise<Station> => inTurn(async () => {
+  if (!isObject(raw)) throw new Error('Station settings are missing');
+  if (!configured && raw.callsign === undefined) throw new Error('Enter your callsign and location under Setup first');
+  const { settings, ...body } = raw;
+  const { settings: kept, ...was } = current;
+  const merged: Record<string, any> = { ...was, ...body };
+  for (const k of ['notify', 'integrations'] as const) merged[k] = { ...was[k], ...(isObject(body[k]) ? body[k] : {}) };
+  // Loading ignores a list that is too long; saving one would silently erase it.
+  for (const [name, v] of [['radios', merged.radios], ['antennas', merged.antennas], ['satellites', merged.notify.satellites]] as const) if (Array.isArray(v) && v.length > 30) throw new Error('At most 30 ' + name + ' can be saved');
+  const next = parseStation(merged);
+  await store(next, isObject(onDisk?.settings) ? onDisk.settings : {});
+  configured = true;
+  replaceCurrent({ ...next, settings: kept });
+  return current;
+});
+
+/** Save some fields of one section. Resolves null if there is no such section. */
+export const saveSection = (id: string, patch: unknown): Promise<Values | null> => inTurn(async () => {
+  const s = SECTIONS.find((x) => x.id === id);
+  if (!s) return null;
+  if (!isObject(patch)) throw new Error('Send the changed settings');
+  for (const k of Object.keys(patch)) if (!s.fields.some((f) => f.key === k)) throw new Error(s.title + ' has no setting called ' + k);
+  const { values } = parseSection(s, { ...current.settings[id], ...patch }, 'strict');
+  const all = isObject(onDisk?.settings) ? onDisk.settings : {};
+  const { settings, ...basics } = current;
+  // Before the station is entered, only the sections are saved, so the example never counts as yours.
+  await store(configured ? basics : null, { ...all, [id]: { ...(isObject(all[id]) ? all[id] : {}), ...values } });
+  sectionWarnings.delete(id);
+  replaceCurrent({ ...basics, settings: { ...settings, [id]: values } });
+  return values;
+});

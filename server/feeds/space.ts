@@ -1,6 +1,6 @@
 // Solar, geomagnetic and ionospheric feeds.
 import { XMLParser } from 'fast-xml-parser';
-import { json, memo, text } from '../cache.ts';
+import { cached, freshJson, json, memo } from '../cache.ts';
 import type { Grid } from '../../shared/types.ts';
 import type { Ionosphere, Sounding } from '../../shared/propagation.ts';
 import { clamp } from '../../shared/geo.ts';
@@ -16,11 +16,15 @@ export function flareClass(flux: number): string {
   return 'ABCMX'[l + 8] + (flux / 10 ** l).toFixed(1);
 }
 
+/** A page that is not the data, such as an error page sent with status 200, must not replace good data. */
+const has = (re: RegExp) => (body: string) => { if (!re.test(body)) throw new Error('The reply was not in the expected form'); };
+
 export async function hamqsl() {
-  const xml = await text('https://www.hamqsl.com/solarxml.php', { feed: 'N0NBH / hamqsl.com', ttl: 3600 });
+  const { body: xml, at } = await cached('https://www.hamqsl.com/solarxml.php', { feed: 'N0NBH / hamqsl.com', ttl: 3600, check: has(/<solardata/) });
   const d = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '', textNodeName: 'v' }).parse(xml).solar.solardata;
   const list = (x: any): any[] => (Array.isArray(x) ? x : x ? [x] : []);
   return {
+    at,
     updated: String(d.updated ?? '').trim(),
     sunspots: Number(d.sunspots), aIndex: Number(d.aindex), noise: String(d.signalnoise ?? ''), geomag: String(d.geomagfield ?? ''),
     hf: list(d.calculatedconditions?.band).map((b) => ({ band: b.name, time: b.time, condition: b.v })),
@@ -28,29 +32,44 @@ export async function hamqsl() {
   };
 }
 
+/** Planetary K index, one row for each three hours. */
+export async function kIndex(): Promise<{ rows: { t: number; Kp: number }[]; at: number; stale: boolean }> {
+  const r = await freshJson<any[]>(SWPC + 'products/noaa-planetary-k-index.json', { feed: 'NOAA Kp', ttl: 300, check: has(/"Kp"/) });
+  return { rows: r.data.filter((k) => Number.isFinite(k.Kp)).map((k) => ({ t: utc(k.time_tag), Kp: k.Kp })), at: r.at, stale: r.stale };
+}
+/** GOES long-wave X-ray flux for the last six hours, oldest first. */
+export async function xray(): Promise<{ rows: { t: number; flux: number }[]; at: number; stale: boolean }> {
+  const r = await freshJson<any[]>(SWPC + 'json/goes/primary/xrays-6-hour.json', { feed: 'GOES X-ray', ttl: 120, check: has(/"flux"/) });
+  return { rows: r.data.filter((x) => x.energy === '0.1-0.8nm' && x.flux > 0).map((x) => ({ t: utc(x.time_tag), flux: x.flux })), at: r.at, stale: r.stale };
+}
+
 export const solar = () => memo('solar', 60, async () => {
-  const [kp, scales, flux, wind, mag, xray, alerts, ham] = await Promise.all([
-    settle(json<any[]>(SWPC + 'products/noaa-planetary-k-index.json', { feed: 'NOAA Kp', ttl: 300 })),
+  const [k, scales, flux, wind, mag, goes, alerts, ham] = await Promise.all([
+    settle(kIndex()),
     settle(json(SWPC + 'products/noaa-scales.json', { feed: 'NOAA scales', ttl: 300 })),
-    settle(json<any[]>(SWPC + 'products/summary/10cm-flux.json', { feed: 'NOAA 10.7 cm flux', ttl: 1800 })),
+    settle(freshJson<any[]>(SWPC + 'products/summary/10cm-flux.json', { feed: 'NOAA 10.7 cm flux', ttl: 1800 })),
     settle(json<any[]>(SWPC + 'products/summary/solar-wind-speed.json', { feed: 'NOAA solar wind', ttl: 120 })),
     settle(json<any[]>(SWPC + 'products/summary/solar-wind-mag-field.json', { feed: 'NOAA IMF', ttl: 120 })),
-    settle(json<any[]>(SWPC + 'json/goes/primary/xrays-6-hour.json', { feed: 'GOES X-ray', ttl: 120 })),
+    settle(xray()),
     settle(json<any[]>(SWPC + 'products/alerts.json', { feed: 'NOAA alerts', ttl: 300 })),
     settle(hamqsl()),
   ]);
-  const long = (xray ?? []).filter((x) => x.energy === '0.1-0.8nm' && x.flux > 0);
+  const kp = k?.rows;
+  const long = goes?.rows ?? [];
+  const sfi = last(flux?.data ?? [])?.flux ?? null;
   return {
-    sfi: last(flux ?? [])?.flux ?? null,
+    sfi,
+    /** When the solar flux, or failing that the sunspot number, was last fetched. */
+    solarAt: sfi ? flux!.at : Number.isFinite(ham?.sunspots) ? ham!.at : null,
     ssn: Number.isFinite(ham?.sunspots) ? ham!.sunspots : null,
     kp: last(kp ?? [])?.Kp ?? null,
-    kpHistory: (kp ?? []).slice(-24).map((k) => ({ t: utc(k.time_tag), kp: k.Kp })),
+    kpHistory: (kp ?? []).slice(-24).map((r) => ({ t: r.t, kp: r.Kp })),
     aIndex: Number.isFinite(ham?.aIndex) ? ham!.aIndex : null,
     windKms: last(wind ?? [])?.proton_speed ?? null,
     bz: last(mag ?? [])?.bz_gsm ?? null,
     bt: last(mag ?? [])?.bt ?? null,
     xrayClass: long.length ? flareClass(last(long)!.flux) : null,
-    xray: long.filter((_, i) => i % 3 === 0).map((x) => ({ t: utc(x.time_tag), flux: x.flux })),
+    xray: long.filter((_, i) => i % 3 === 0),
     scales: scales ? ['0', '1', '2', '3'].map((k) => ({ day: scales[k]?.DateStamp, R: scales[k]?.R, S: scales[k]?.S, G: scales[k]?.G })) : null,
     alerts: (alerts ?? []).slice(0, 12).map((a) => ({
       time: utc(String(a.issue_datetime)),
@@ -78,7 +97,7 @@ export async function soundings(): Promise<Sounding[]> {
 }
 
 export async function drap(): Promise<Grid & { valid: string; message: string }> {
-  const t = await text(SWPC + 'text/drap_global_frequencies.txt', { feed: 'NOAA D-RAP', ttl: 300 });
+  const t = (await cached(SWPC + 'text/drap_global_frequencies.txt', { feed: 'NOAA D-RAP', ttl: 300, check: has(/^\s*-?\d+\s*\|/m) })).body;
   const lines = t.split('\n');
   const rows = lines.filter((l) => /^\s*-?\d+\s*\|/.test(l)).map((l) => {
     const [lat, vals] = l.split('|');
@@ -102,9 +121,10 @@ export async function aurora(): Promise<Grid & { forecast: string; at: (lat: num
   };
 }
 
-export const ionosphere = () => memo('iono', 300, async (): Promise<Ionosphere> => {
+export const ionosphere = () => memo('iono', 300, async (): Promise<Ionosphere & { basis: NonNullable<Ionosphere['basis']> }> => {
   const [s, snd, d] = await Promise.all([solar(), soundings().catch(() => []), settle(drap())]);
   // Effective sunspot number from the solar flux (standard quadratic fit), which tracks the ionosphere better than daily counts.
   const fromFlux = s.sfi ? Math.max(0, 1.61 * (s.sfi - 67) - 0.0013 * (s.sfi - 67) ** 2) : null;
-  return { time: Date.now(), ssn: Math.min(200, fromFlux ?? s.ssn ?? 50), kp: s.kp ?? 2, soundings: snd, drap: d };
+  // With every source down, a middling sun and a quiet field are assumed. basis tells callers so.
+  return { time: Date.now(), ssn: Math.min(200, fromFlux ?? s.ssn ?? 50), kp: s.kp ?? 2, soundings: snd, drap: d, basis: { solarAt: s.solarAt, soundings: snd.length } };
 });

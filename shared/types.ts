@@ -30,6 +30,10 @@ export type Station = {
     wsjtx: { enabled: boolean; port: number; multicast?: string };
     meshcore: { enabled: boolean; transport: 'serial' | 'tcp'; path?: string; host?: string; port?: number };
   };
+  /** Values of every settings section by section id; see shared/sections.ts. */
+  settings: Record<string, Record<string, unknown>>;
 };
+/** The station itself, without the settings of alerts and features. */
+export type StationBasics = Omit<Station, 'settings'>;
 /** Regular lat/lon grid, row-major from south to north and west to east. null means no data. */
 export type Grid = { lat0: number; lon0: number; dLat: number; dLon: number; rows: number; cols: number; values: (number | null)[] };

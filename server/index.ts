@@ -1,8 +1,16 @@
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { clearDerived, feedStatus, cached } from './cache.ts';
-import { isConfigured, loadConfig, saveConfig, station } from './config.ts';
+import type { AddressInfo } from 'node:net';
+import { clearDerived, feedStatus, cached, pruneCache } from './cache.ts';
+import { changes, configWarnings, isConfigured, loadConfig, saveConfig, saveSection, section, station } from './config.ts';
+import { bus, lastPageAt } from './core/exchange.ts';
+import { HttpError, createHost, routesFor } from './core/feature.ts';
+import { mountLive, push } from './core/live.ts';
+import { mountGuard, streamAllowed } from './features/access/guard.ts';
+import { FEATURES } from './features/index.ts';
+import { BUILT_IN_RULES } from './notices/rules.ts';
+import { createRunner } from './notices/runner.ts';
 import * as space from './feeds/space.ts';
 import * as spots from './feeds/spots.ts';
 import * as world from './feeds/world.ts';
@@ -10,49 +18,32 @@ import * as sats from './feeds/sats.ts';
 import * as prop from './propagation.ts';
 import { coverage } from './coverage.ts';
 import { addAdif, qsos } from './adif.ts';
-import { equipment, live, restartEquipment, tune } from './equipment.ts';
+import { equipment, restartEquipment, tune } from './equipment.ts';
 import { ALL_BANDS } from '../shared/bands.ts';
+import type { AlertSettings } from '../shared/builtin.ts';
 
 const HOST = process.env.HRI_HOST ?? '127.0.0.1';
 const PORT = Number(process.env.HRI_PORT ?? 7373);
-const ALLOWED = new Set(['localhost', '127.0.0.1', '[::1]', ...(process.env.HRI_ALLOWED_HOSTS ?? '').split(',').filter(Boolean)]);
-
 const app = express();
 app.disable('x-powered-by');
-app.use((req, res, next) => {
-  // This server holds a home location and can tune a radio, so refuse other sites: checking Host
-  // stops DNS rebinding, checking Origin stops cross-site writes.
-  const bare = (h: string) => h.replace(/:\d+$/, '').toLowerCase();
-  if (!ALLOWED.has(bare(req.headers.host ?? ''))) return void res.status(403).json({ error: 'Host not allowed' });
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    const o = req.headers.origin;
-    if (o && !ALLOWED.has(bare(o.replace(/^https?:\/\//, '')))) return void res.status(403).json({ error: 'Origin not allowed' });
-    if (!req.is('application/json')) return void res.status(415).json({ error: 'Send JSON' });
-  }
+app.use((_req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY' });
   next();
 });
+mountGuard(app);
 app.use(express.json({ limit: '40mb' }));
 
-const get = (route: string, fn: (req: Request) => Promise<unknown>) => app.get('/api/' + route, async (req, res) => {
-  try {
-    const v = await fn(req);
-    if (v === null || v === undefined) return void res.status(404).json({ error: 'Not found' });
-    if (typeof v === 'string') res.type('json').send(v); else res.json(v);
-  } catch (e: any) { res.status(502).json({ error: e.message }); }
-});
+const { get, post, put } = routesFor(app);
 const num = (v: unknown, d: number, lo: number, hi: number) => { const n = Number(v); return v !== undefined && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 
-get('config', async () => ({ station: station(), configured: isConfigured() }));
-app.put('/api/config', async (req, res) => {
-  try {
-    const s = await saveConfig(req.body);
-    clearDerived();
-    restartEquipment();
-    res.json({ station: s, configured: true });
-  } catch (e: any) { res.status(400).json({ error: e.message }); }
+const config = () => ({ station: station(), configured: isConfigured(), warnings: configWarnings() });
+get('config', config);
+put('config', async (q) => { await saveConfig(q.body); return config(); });
+put('settings/:section', async (q) => {
+  if (!(await saveSection(String(q.params.section), q.body))) throw new HttpError(404, 'There is no settings section called ' + q.params.section);
+  return config();
 });
-get('status', async () => ({ feeds: feedStatus() }));
+get('status', () => ({ feeds: feedStatus() }));
 
 get('solar', space.solar);
 get('soundings', space.soundings);
@@ -101,29 +92,62 @@ app.get('/api/night.jpg', async (_req, res) => {
 });
 
 get('log', qsos);
-app.post('/api/log', async (req, res) => {
-  if (typeof req.body?.adif !== 'string') return void res.status(400).json({ error: 'No ADIF text' });
-  try { res.json(await addAdif(req.body.adif)); } catch (e: any) { res.status(500).json({ error: e.message }); }
+post('log', (q) => {
+  if (typeof q.body?.adif !== 'string') throw new Error('No ADIF text');
+  return addAdif(q.body.adif);
 });
-get('equipment', async () => equipment);
-app.post('/api/rig/tune', async (req, res) => {
-  try { await tune(Number(req.body?.mhz), req.body?.mode ? String(req.body.mode) : undefined); res.json({ ok: true }); } catch (e: any) { res.status(409).json({ error: e.message }); }
+get('equipment', () => equipment);
+post('rig/tune', async (q) => {
+  const { mhz, mode, info } = q.body ?? {};
+  try { return { ok: true, note: await tune(Number(mhz), mode ? String(mode) : undefined, info ? String(info).slice(0, 200) : undefined) }; } catch (e: any) { throw new HttpError(409, e.message); }
 });
-app.get('/api/live', (req: Request, res: Response) => {
-  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' }).flushHeaders();
-  const send = (event: string, data: unknown) => res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n');
-  live.on('event', send);
-  const beat = setInterval(() => res.write(': ok\n\n'), 25000);
-  req.on('close', () => { live.off('event', send); clearInterval(beat); });
-});
-app.use('/api', (_req, res) => { res.status(404).json({ error: 'Not found' }); });
 
-const dist = path.resolve('dist');
+const host = createHost(FEATURES);
+const notices = createRunner({
+  rules: [...BUILT_IN_RULES, ...host.rules()], settings: () => section<AlertSettings>('alerts'), lastPageAt, push,
+  notReady: () => (isConfigured() ? null : 'Enter your station under Setup first'),
+});
+get('notices', () => notices.status());
+post('notices/mute', async (q) => {
+  const { kind, until } = q.body ?? {};
+  if (!Number.isFinite(until)) throw new Error('Say until when');
+  if (!(await notices.mute(String(kind), until))) throw new HttpError(404, 'There is no such alert');
+  return notices.status();
+});
+post('notices/test', () => { notices.test(); });
+post('notices/:id/dismiss', async (q) => {
+  if (!(await notices.dismiss(String(q.params.id)))) throw new HttpError(404, 'That alert has ended');
+  return notices.status();
+});
+host.mount(app);
+mountLive(app, streamAllowed);
+app.use('/api', (_req, res) => { res.status(404).json({ error: 'Not found' }); });
+// Bad JSON and the like: a short answer, never a stack trace.
+app.use('/api', (e: any, _req: Request, res: Response, _next: NextFunction) => { res.status(e.status ?? 500).json({ error: e.status ? e.message : 'Something went wrong' }); });
+
+const dist = path.resolve(process.env.HRI_DIST ?? 'dist');
 if (existsSync(dist)) app.use(express.static(dist));
 
 await loadConfig();
-restartEquipment();
-app.listen(PORT, HOST, (e?: Error) => {
+changes.on('change', (keys: Set<string>) => {
+  const has = (...k: string[]) => k.some((x) => keys.has(x));
+  if (has('location', 'radios', 'antennas')) clearDerived();
+  restartEquipment(keys);
+  host.changed(keys);
+  void notices.changed(has('location'));
+  // Other open pages read the settings again.
+  push('config', {});
+});
+bus.on('page', () => { void notices.tick(); });
+
+// Listen first: a second copy must stop here, before it opens a radio that the first one is using.
+const server = app.listen(PORT, HOST, (e?: Error) => {
   if (e) { console.error('Could not start: ' + e.message); process.exit(1); }
-  console.log('HamRadioIntel: http://' + (HOST === '0.0.0.0' ? 'localhost' : HOST) + ':' + PORT + (existsSync(dist) ? '' : ' (API only; run npm run build for the map)'));
+  const port = (server.address() as AddressInfo).port;
+  console.log('HamRadioIntel: http://' + (HOST === '0.0.0.0' ? 'localhost' : HOST) + ':' + port + (existsSync(dist) ? '' : ' (API only; run npm run build for the map)'));
+  restartEquipment();
+  host.start();
+  void notices.start();
+  void pruneCache();
+  setInterval(() => { void pruneCache(); }, 86400000).unref();
 });

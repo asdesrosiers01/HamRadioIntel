@@ -17,6 +17,8 @@ export type Ionosphere = {
   soundings: Sounding[];
   /** NOAA D-RAP: highest frequency (MHz) suffering 1 dB of flare or proton absorption. */
   drap?: Grid | null;
+  /** What the estimate stands on: when solar data was last fetched (null: a guess is used) and how many live ionosondes. */
+  basis?: { solarAt: number | null; soundings: number };
 };
 
 /** Set by scripts/calibrate.ts against a day of WSPR reports; see the README. */

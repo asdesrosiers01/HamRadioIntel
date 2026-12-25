@@ -2,7 +2,9 @@ import { useEffect, useRef } from 'react';
 import { Map as MlMap, NavigationControl, Popup, ScaleControl, setWorkerUrl, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import { tuneCheck } from '../features/privileges/TuneButton.tsx';
 import { getState, setState, subscribe, tuneRig, type LayerStatus, type State } from '../store.ts';
+import { setMap } from './current.ts';
 import { SLOTS, clickable } from './kit.ts';
 import { LAYERS, type LayerDef } from './layers.ts';
 
@@ -35,7 +37,12 @@ class Manager {
   constructor(map: MlMap) { this.map = map; }
   status(id: string, s: LayerStatus) { setState({ status: { ...getState().status, [id]: s } }); }
   add(def: LayerDef) {
-    const handle = def.make(this.map, def.id);
+    let handle: Live['handle'];
+    // A layer that cannot be built is reported beside its name; the rest of the map goes on.
+    try { handle = def.make(this.map, def.id); } catch (e: any) {
+      const failed = String(e?.message ?? e);
+      handle = { update: () => Promise.reject(new Error(failed)), remove: () => {} };
+    }
     let seq = 0;
     const run = async () => {
       const mine = ++seq;
@@ -48,7 +55,7 @@ class Manager {
     };
     const timers: number[] = [];
     if (def.every) timers.push(window.setInterval(() => { if (!document.hidden) run(); }, def.every * 1000));
-    if (def.tickMs && handle.tick) timers.push(window.setInterval(() => { if (!document.hidden) handle.tick!(Date.now()); }, def.tickMs));
+    if (def.tickMs && handle.tick) timers.push(window.setInterval(() => { if (!document.hidden) try { handle.tick!(Date.now()); } catch (e: any) { this.status(def.id, { state: 'error', note: String(e?.message ?? e) }); } }, def.tickMs));
     this.live.set(def.id, { def, handle, timers, run });
     run();
   }
@@ -57,7 +64,7 @@ class Manager {
     if (!l) return;
     this.live.delete(id);
     l.timers.forEach(clearInterval);
-    l.handle.remove();
+    try { l.handle.remove(); } catch (e) { console.error('Layer ' + id + ' was not removed cleanly', e); }
     const { [id]: _, ...rest } = getState().status;
     setState({ status: rest });
   }
@@ -71,7 +78,7 @@ class Manager {
       else if (have && prev) {
         const base = def.id === 'night' && (s.base !== prev.base || s.wall !== prev.wall);
         const heard = def.id === 'decodes' && s.decodes !== prev.decodes;
-        if (moved || base || heard || def.uses?.some((x) => s[x] !== prev[x])) have.run();
+        if (moved || base || heard || def.uses?.some((x) => s[x] !== prev[x]) || def.sections?.some((x) => s.settings[x] !== prev.settings[x])) have.run();
       }
       if (want && prev && s.opacity[def.id] !== prev.opacity[def.id] && this.map.getLayer(def.id)) this.map.setPaintProperty(def.id, 'raster-opacity', s.opacity[def.id]);
     }
@@ -91,17 +98,24 @@ function popupBody(p: Record<string, any>): HTMLElement {
   add('strong', String(p.t));
   for (const l of String(p.d ?? '').split('\n')) if (l) add('div', l);
   if (typeof p.u === 'string' && /^https?:/i.test(p.u)) { const a = add('a', 'More details'); a.href = p.u; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
-  const s = getState();
-  if (p.mhz && s.station?.integrations.rigctld.allowTune && s.equipment.rig?.state === 'connected') add('button', 'Tune radio').onclick = () => tuneRig(Number(p.mhz), p.mode);
+  if (p.mhz) {
+    const t = { mhz: Number(p.mhz), mode: p.mode, info: p.info };
+    const c = tuneCheck(t);
+    if (c.show) {
+      const b = add('button', c.label === 'Tune' ? 'Tune radio' : c.label);
+      b.disabled = !c.ok;
+      b.onclick = () => tuneRig(t.mhz, t.mode, t.info);
+      if (c.reason) add('div', c.reason);
+    }
+  }
   return el;
 }
-export let theMap: MlMap | null = null;
 
 export function MapView() {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const map = new MlMap({ container: box.current!, style, center: [getState().station!.lon, 25], zoom: 1.6, attributionControl: { compact: true }, maxPitch: 0 });
-    theMap = map;
+    setMap(map);
     map.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
     map.addControl(new ScaleControl({ unit: 'imperial' }), 'bottom-right');
     const mgr = new Manager(map);
@@ -131,7 +145,7 @@ export function MapView() {
     map.on('mousemove', (e) => { map.getCanvas().style.cursor = hits(e.point).length ? 'pointer' : ''; });
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(box.current!);
-    return () => { off(); ro.disconnect(); for (const id of [...mgr.live.keys()]) mgr.drop(id); theMap = null; map.remove(); };
+    return () => { off(); ro.disconnect(); for (const id of [...mgr.live.keys()]) mgr.drop(id); setMap(null); map.remove(); };
   }, []);
   return <div ref={box} className="map" />;
 }

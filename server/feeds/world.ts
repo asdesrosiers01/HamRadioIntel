@@ -1,6 +1,6 @@
 // Situational awareness: weather, hazards, infrastructure, aircraft, news and the public MeshCore map.
 import { XMLParser } from 'fast-xml-parser';
-import { cached, json, memo, text } from '../cache.ts';
+import { cached, freshJson, json, memo, text } from '../cache.ts';
 import { publicLocation, station } from '../config.ts';
 import { distanceKm, wrapLon } from '../../shared/geo.ts';
 import type { Grid } from '../../shared/types.ts';
@@ -29,12 +29,26 @@ export const gibs = () => memo('gibs', 1800, async () => {
 });
 
 export const radar = () => json('https://api.rainviewer.com/public/weather-maps.json', { feed: 'RainViewer radar', ttl: 300 });
-export const nwsAlerts = async () => {
-  const r = await json('https://api.weather.gov/alerts/active?status=actual&severity=Extreme,Severe', { feed: 'NWS alerts', ttl: 180 });
-  return r.features.filter((f: any) => f.geometry).map((f: any) => ({
-    geometry: f.geometry, event: f.properties.event, headline: f.properties.headline, area: f.properties.areaDesc, expires: f.properties.ends ?? f.properties.expires,
-  }));
+export type NwsAlert = {
+  id: string; geometry: any | null; event: string; headline: string; area: string; expires: string; severity: string; certainty: string;
+  sent: string; ends: string | null; /** Event codes such as /O.NEW.KTOP.TO.W.0015.../ */ vtec: string[]; /** Zone and county codes. */ ugc: string[];
 };
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+/** Every active Severe or Extreme alert in the US, with the age of the list. Those named by zone only have geometry null. */
+export const nwsFeed = async (): Promise<{ alerts: NwsAlert[]; at: number; stale: boolean }> => {
+  const r = await freshJson('https://api.weather.gov/alerts/active?status=actual&severity=Extreme,Severe', {
+    feed: 'NWS alerts', ttl: 170, check: (b) => { if (!Array.isArray(JSON.parse(b).features)) throw new Error('The reply was not a list of alerts'); },
+  });
+  return { at: r.at, stale: r.stale, alerts: r.data.features.map((f: any) => {
+    const p = f.properties ?? {};
+    return {
+      id: String(p.id ?? f.id ?? ''), geometry: f.geometry ?? null, event: String(p.event ?? 'Weather alert'), headline: String(p.headline ?? ''), area: String(p.areaDesc ?? ''), expires: p.ends ?? p.expires,
+      severity: String(p.severity ?? ''), certainty: String(p.certainty ?? ''), sent: p.sent, ends: p.ends ?? null, vtec: strings(p.parameters?.VTEC), ugc: strings(p.geocode?.UGC),
+    };
+  }) };
+};
+/** Alerts that can be drawn. */
+export const nwsAlerts = async () => (await nwsFeed()).alerts.filter((a) => a.geometry);
 export const nhc = () => json('https://www.nhc.noaa.gov/CurrentStorms.json', { feed: 'NHC storms', ttl: 900 });
 export const quakes = () => json('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson', { feed: 'USGS earthquakes', ttl: 300 });
 export const eonet = async () => {
