@@ -87,6 +87,9 @@ export function createStore(limits: () => Limits, own: () => string) {
   function apply(p: Packet, report: Report, r: Route, now: number, copy: boolean) {
     if (report.type === 'message' && !copy && limits().showMessages) messages = [{ time: now, from: p.source, to: report.to, text: report.text }, ...messages].slice(0, MAX_MESSAGES);
     if (report.type === 'object') {
+      const old = objects.get(report.name);
+      // Anyone can send any name on the Internet. What the receiver heard stays until its sender or the air says otherwise.
+      if (r.medium === 'internet' && old && old.from !== p.source && BEST.some((h) => old.radio[h] && now - old.radio[h].at <= limits().heardMinutes * 60000)) return;
       if (report.killed) objects.delete(report.name);
       // A late copy must not bring back an object that was removed or has a new sender.
       else if (!copy || objects.get(report.name)?.from === p.source) {

@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
-import { section, type Balloon, type BalloonsReply, type Settings } from '../shared/features/balloons.ts';
+import { GAP, section, sourceProblem, type Balloon, type BalloonsReply, type Settings } from '../shared/features/balloons.ts';
 import { destination, distanceKm } from '../shared/geo.ts';
 import { defaultsOf } from '../shared/sections.ts';
 import type { BalloonFix } from '../server/core/exchange.ts';
@@ -32,6 +32,7 @@ const HERE = { lat: STATION.lat, lon: STATION.lon };
 const DEFAULTS = defaultsOf(section) as unknown as Settings;
 const MILE = 1.609344;
 const realFetch = globalThis.fetch;
+const setTimeoutReal = globalThis.setTimeout;
 /** Waits without timers, which some tests replace. */
 const soon = async (what: string, f: () => unknown) => { for (let i = 0; i < 20000; i++) { if (f()) return; await new Promise((r) => setImmediate(r)); } assert.fail('Timed out: ' + what); };
 const idle = async () => { for (let i = 0; i < 200; i++) await new Promise((r) => setImmediate(r)); };
@@ -104,6 +105,7 @@ test('MQTT over a real WebSocket on this computer', async () => {
 
 // --- The SondeHub reader ------------------------------------------------------------------------------
 const ADDRESS = 'wss://feed.example/mqtt?key=made-up';
+const LIST = 'https://api.v2.sondehub.org/sondes?lat=41.2&lon=-97.9&distance=400000&last=3600';
 /** A pretend SondeHub. */
 function fake() {
   const f = {
@@ -176,8 +178,10 @@ test('watches a balloon in range once, stops when it lands or leaves, and never 
   const t = reader();
   await t.up();
   assert.deepEqual(net.topics(0x82), ['sondes-new/#', 'amateur-new/#']);
-  net.say('sondes-new/S1', frame('S1'));
-  net.say('sondes-new/S1', [frame('S1'), frame('S1')]);
+  // Older than the next position, also when all of this runs within one millisecond.
+  const early = { time_received: new Date(Date.now() - 2000).toISOString() };
+  net.say('sondes-new/S1', frame('S1', 50, early));
+  net.say('sondes-new/S1', [frame('S1', 50, early), frame('S1', 50, early)]);
   net.say('sondes-new/S2', frame('S2', 500));
   for (const s of ['a#', '+', 'a/b', '#']) net.say('sondes-new/x', frame(s));
   net.say('sondes-new/x', 'not json');
@@ -237,7 +241,7 @@ test('the start query and the address are kept for 30 minutes, also after a rest
   const a = reader();
   a.open();
   await soon('connection', () => a.states.some((s) => s.startsWith('connected')));
-  assert.deepEqual(net.requests, ['https://api.v2.sondehub.org/sondes?lat=41.2&lon=-97.9&distance=400000&last=3600', 'https://api.v2.sondehub.org/sondes/websocket']);
+  assert.deepEqual(net.requests, [LIST, 'https://api.v2.sondehub.org/sondes/websocket']);
   assert.deepEqual([[...a.flights.keys()], net.topics(0x82).includes('sondes/S9')], [['radiosonde:S9'], true]);
   a.ctl.abort(new Error('Stopped'));
   const b = reader();
@@ -253,7 +257,37 @@ test('the start query and the address are kept for 30 minutes, also after a rest
   assert.equal(net.requests.length, 2);
   mock.timers.tick(31 * MIN);
   await assert.rejects(c.open(), /Could not connect/);
-  assert.deepEqual(net.requests.slice(2), ['https://api.v2.sondehub.org/sondes/websocket']);
+  // This reader never got the start list, so it asks for that again too, now that it may.
+  assert.deepEqual(net.requests.slice(2), [LIST, 'https://api.v2.sondehub.org/sondes/websocket']);
+});
+test('a start query that failed is made again, and until then nothing found is not "no balloons"', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
+  net.reply = (u) => (u.endsWith('/websocket') ? new Response(ADDRESS) : new Response('oops', { status: 500 }));
+  const t = reader();
+  const lists = () => net.requests.filter((u) => u === LIST).length;
+  const verdict = () => balloonVerdict([], { aprs: { state: 'off', reason: '' }, sondehub: { on: true, ...t.r.health(), reason: '' } }, DEFAULTS, Date.now());
+  const minutes = async (m: number) => { for (let i = 0; i < m; i++) { for (let j = 0; j < 6; j++) { mock.timers.tick(10000); net.now!.data(Buffer.from([0xd0, 0])); } net.say('prediction/other', []); await new Promise((r) => setTimeoutReal(r, 5)); } };
+  t.open();
+  await soon('connection', () => t.states.some((s) => s.startsWith('connected')));
+  assert.deepEqual([lists(), t.r.health().since, verdict()], [1, null, { state: 'unknown', reason: GAP }]);
+  await minutes(28);
+  assert.equal(lists(), 1, 'not before 30 minutes');
+  net.reply = () => new Response(JSON.stringify({ S9: frame('S9') }));
+  await minutes(4);
+  // The clock is pretended but the files are real, so this can take a moment.
+  await soon('the second query', () => !t.r.health().gap);
+  assert.deepEqual([lists(), [...t.flights.keys()], verdict().state, net.opened.length], [2, ['radiosonde:S9'], 'ok', 1]);
+  await minutes(35);
+  assert.equal(lists(), 2, 'an answered query is not repeated');
+
+  // Away for three hours: balloons launched meanwhile were never announced here.
+  net.now!.close();
+  await idle();
+  mock.timers.tick(180 * MIN);
+  assert.equal(t.r.health().gap, true);
+  t.open();
+  await soon('the third query', () => lists() === 3 && net.opened.length === 2);
+  await soon('up again', () => t.r.health().since === null && !t.r.health().gap);
 });
 test('a damaged saved file is no obstacle, and a failed request counts', async () => {
   await writeFile(file, '{"address":5,"addressAt":"x","notBefore":1e99');
@@ -403,13 +437,23 @@ test('the page credits SondeHub whenever its data is shown', async () => {
     const layers = new Set<string>();
     const map = { addSource: (id: string, s: any) => sources.set(id, { ...s, setData() {} }), getSource: (id: string) => sources.get(id), removeSource: (id: string) => sources.delete(id), addLayer: (l: any) => layers.add(l.id), getLayer: (id: string) => layers.has(id), removeLayer: (id: string) => layers.delete(id) };
     let data = [mine, aprs];
-    globalThis.fetch = async () => new Response(JSON.stringify({ balloons: data, sources: {} }));
+    let from: Partial<BalloonsReply['sources']> = {};
+    globalThis.fetch = async () => new Response(JSON.stringify({ balloons: data, sources: from }));
     const h = page.feature.layers[0].make(map, 'balloons');
     assert.equal(await h.update(), 2);
     assert.match(sources.get('balloons-credit').attribution, /sondehub\.org.*by-sa\/2\.0/);
     data = [aprs];
     assert.equal(await h.update(), 1);
     assert.equal(sources.has('balloons-credit'), false);
+    from = { aprs: 'unknown', aprsReason: 'APRS Internet is not connected', sondehub: 'off' };
+    assert.deepEqual(await h.update(), { missing: 'APRS Internet is not connected' });
+    data = [];
+    await assert.rejects(h.update(), /APRS Internet is not connected/, 'never "none now"');
+    from = { aprs: 'off', sondehub: 'off' };
+    assert.match(await h.update(), /^Off\./);
+    from = { aprs: 'on', sondehub: 'connected' };
+    assert.equal(await h.update(), 0);
+    assert.equal(sourceProblem({ aprs: 'on', sondehub: 'connected', sondehubGap: true }), GAP);
     data = [mine];
     const late = h.update();
     h.remove();

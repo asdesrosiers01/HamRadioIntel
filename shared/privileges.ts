@@ -15,7 +15,7 @@ export type Licence = 'none' | 'technician' | 'general' | 'advanced' | 'extra';
 export type TunePlan =
   /** rigMode is a Hamlib mode name. */
   | { ok: true; hz: number; rigMode: string; modeGuessed: boolean; note?: string }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; /** Refused only because nobody can say which mode it is, not because of the licence. */ modeUnknown?: true };
 export type TuneRequest = { mhz: number; mode?: string; /** Spot text, which may name a mode. */ info?: string; licence: Licence; extraMarginHz: number };
 
 export const CHOOSE_CLASS = 'Choose your licence class under Setup, Tuning.';
@@ -124,27 +124,33 @@ const word = (w: string): Wanted | null => {
   if (/^(SSB|PH|PHONE)$/.test(w)) return 'SSB';
   return new RegExp('^(?:' + DATA + ')$').test(w) ? 'DATA' : null;
 };
-/** The first mode word in the text of a spot. "I am" and "10 AM" do not name a mode. */
-function wordIn(text: string): Wanted | null {
+/** The first word in the text of a spot that names a mode. "I am" and "10 AM" do not. */
+function wordIn(text: string): string {
   const words = text.split(/[^A-Za-z0-9]+/).filter(Boolean);
   for (const [i, w] of words.entries()) {
     if (/^am$/i.test(w) && (w !== 'AM' || /^(I|\d+)$/i.test(words[i - 1] ?? ''))) continue;
-    const m = word(w);
-    if (m) return m;
+    if (word(w)) return w;
   }
-  return null;
+  return '';
 }
-/** Usual dial frequencies of FT8, then FT4. */
-const DIALS = [
+/** Usual dial frequencies. */
+const FT8 = [
   1_840_000, 3_573_000, 5_357_000, 7_074_000, 10_136_000, 14_074_000, 18_100_000, 21_074_000, 24_915_000, 28_074_000, 50_313_000, 144_174_000,
+];
+const FT4 = [
   3_575_000, 7_047_500, 10_140_000, 14_080_000, 18_104_000, 21_140_000, 24_919_000, 28_180_000, 50_318_000,
-].sort((a, b) => b - a);
-/** The nearest usual digital dial at or up to 3 kHz below. Some feeds report the signal and not the dial. */
-const dialBelow = (hz: number) => DIALS.find((d) => hz >= d && hz - d <= 3000);
+];
+const EITHER = [...FT8, ...FT4].sort((a, b) => b - a);
+/**
+ * The usual dial at or up to 3 kHz below, because some feeds report the signal and not the dial. FT8 and FT4 have
+ * dials of their own. Other named modes, such as JS8, WSPR and PSK31, are found elsewhere, so they are never moved.
+ */
+const dialBelow = (hz: number, name: string) =>
+  (name === 'FT8' ? FT8 : name === 'FT4' ? FT4 : /^(|DATA|DIGI|DIGITAL|PKTUSB|PKT)$/.test(name) ? EITHER : []).find((d) => hz >= d && hz - d <= 3000);
 
 const inside = (lo: number, hi: number, list: readonly Range[]) => list.some(([a, b]) => lo >= a && hi <= b);
 const no = (reason: string): TunePlan => ({ ok: false, reason });
-const UNKNOWN = 'The mode of this spot is unknown.';
+const UNKNOWN: TunePlan = { ok: false, reason: 'The mode of this spot is unknown.', modeUnknown: true };
 
 export function planTune({ mhz, mode, info, licence, extraMarginHz }: TuneRequest): TunePlan {
   if (!Object.hasOwn(LICENCES, licence)) return no(CHOOSE_CLASS);
@@ -157,13 +163,14 @@ export function planTune({ mhz, mode, info, licence, extraMarginHz }: TuneReques
   if (!on60 && !inside(hz, hz, TABLE.extra.flatMap((b) => b.cw))) return no('That frequency is outside the amateur bands');
 
   const given = word(String(mode ?? '').trim());
-  let want = given ?? wordIn(String(info ?? ''));
-  const dial = dialBelow(hz);
+  const name = (given ? String(mode).trim() : wordIn(String(info ?? ''))).toUpperCase();
+  let want = word(name);
+  const dial = dialBelow(hz, name);
   if (!want) {
     // Never a guess from the frequency alone on 60 m or above 30 MHz, nor among the digital signals of 30 m.
-    if (on60 || hz > 30e6) return no(UNKNOWN);
+    if (on60 || hz > 30e6) return UNKNOWN;
     if (dial) want = 'DATA';
-    else if (hz >= 10_130_000 && hz <= 10_150_000) return no(UNKNOWN);
+    else if (hz >= 10_130_000 && hz <= 10_150_000) return UNKNOWN;
     else want = inside(hz, hz, rangesFor(cls, 'USB')) ? 'SSB' : 'CW';
   }
   const m: RigMode = want === 'DATA' ? 'PKTUSB' : want === 'SSB' ? (hz < 10e6 && !on60 ? 'LSB' : 'USB') : want;

@@ -57,6 +57,7 @@ const active = new Map<string, Received>();
 export const received = (): Received[] => [...active.values()];
 
 const same = (a: Last, b: Last) => a.call === b.call && a.band === b.band && Math.abs(a.time - b.time) <= 120000;
+const MAX_WAITING = 2000;
 /** Counts and saves the contacts of one link. changed is called when there is a new error, or one is over. */
 export function receiver(name: string, source: string, changed: () => void) {
   const r: Received = { name, count: 0, last: null, ignored: 0, error: '' };
@@ -69,29 +70,48 @@ export function receiver(name: string, source: string, changed: () => void) {
     changed();
     push('log', { error: text });
   };
+  /** Counts, once: one contact can come in two forms, or twice. */
+  const note = (q: NewQso, edit: boolean): Last => {
+    const it: Last = { call: q.call, band: q.band, mode: q.mode, time: q.time };
+    if (!edit && !recent.some((x) => same(x, it))) { r.count++; recent = [it, ...recent].slice(0, 200); }
+    return (r.last = it);
+  };
+  /** Never rejects. All of them are saved in one write. */
+  const store = async (list: readonly NewQso[], its: readonly Last[], id = '', before?: () => Promise<unknown>): Promise<void> => {
+    try {
+      await before?.();
+      const result = await saveQsos(list, source, list.map(() => id));
+      const left = lost.filter((x) => !its.some((it) => same(x, it)));
+      // It was lost before, but has come again and is saved now.
+      if (left.length < lost.length) { lost = left; if (!lost.length) { r.error = ''; changed(); } }
+      push('log', result);
+    } catch (e: any) {
+      const fresh = its.filter((it) => !lost.some((x) => same(x, it)));
+      if (!fresh.length) return;
+      lost = [...lost, ...fresh].slice(-1000);
+      const at = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      report((lost.length === 1 ? 'A contact was not saved at ' : lost.length + ' contacts were not saved, the last at ') + at + ': ' + (e?.message ?? e) + '. It was with ' + fresh.at(-1)!.call + '. To add it later, import the log file of ' + name + ' under Setup.');
+    }
+  };
+  let waiting: { q: NewQso; it: Last }[] = [];
+  let saving = false;
   return {
     error: () => r.error,
     ignore(n = 1) { r.ignored += n; },
     report,
     /** Never rejects. An edit is not counted. before, if given, is done first, and if it fails nothing is saved. */
-    async save(q: NewQso, id = '', edit = false, before?: () => Promise<unknown>): Promise<void> {
-      const it: Last = { call: q.call, band: q.band, mode: q.mode, time: q.time };
-      // One contact can come in two forms, or twice.
-      if (!edit && !recent.some((x) => same(x, it))) { r.count++; recent = [it, ...recent].slice(0, 200); }
-      r.last = it;
-      try {
-        await before?.();
-        const result = await saveQsos([q], source, [id]);
-        const left = lost.filter((x) => !same(x, it));
-        // It was lost before, but has come again and is saved now.
-        if (left.length < lost.length) { lost = left; if (!lost.length) { r.error = ''; changed(); } }
-        push('log', result);
-      } catch (e: any) {
-        if (lost.some((x) => same(x, it))) return;
-        lost = [...lost, it].slice(-1000);
-        const at = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-        report((lost.length === 1 ? 'A contact was not saved at ' : lost.length + ' contacts were not saved, the last at ') + at + ': ' + (e?.message ?? e) + '. It was with ' + q.call + '. To add it later, import the log file of ' + name + ' under Setup.');
-      }
+    save: (q: NewQso, id = '', edit = false, before?: () => Promise<unknown>): Promise<void> => store([q], [note(q, edit)], id, before),
+    /** For a program that can send many at once: what comes while the log is being written goes together into the next write. */
+    saveSoon(list: readonly NewQso[]) {
+      const room = MAX_WAITING - waiting.length;
+      if (list.length > room) report(list.length - room + ' contacts were not saved, because too many came at once. Import the log file of ' + name + ' under Setup.');
+      waiting.push(...list.slice(0, room).map((q) => ({ q, it: note(q, false) })));
+      if (saving) return;
+      saving = true;
+      void (async () => {
+        while (waiting.length) { const now = waiting; waiting = []; await store(now.map((x) => x.q), now.map((x) => x.it)); }
+        saving = false;
+      })();
     },
     end() { if (active.get(name) === r) active.delete(name); },
   };

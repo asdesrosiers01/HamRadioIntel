@@ -33,8 +33,14 @@ export type Balloon = {
 /** What GET /api/balloons answers. unknown means APRS is on but could not listen; reason says why. */
 export type BalloonsReply = {
   balloons: Balloon[];
-  sources: { aprs: 'on' | 'unknown' | 'off'; aprsReason: string; sondehub: string; sondehubDetail: string };
+  sources: { aprs: 'on' | 'unknown' | 'off'; aprsReason: string; sondehub: string; sondehubDetail: string; /** Balloons that were already in the air may be missing. */ sondehubGap?: boolean };
 };
+export const GAP = 'SondeHub has not told which balloons were already in the air';
+/** Why balloons can be missing from the list, or ''. */
+export const sourceProblem = (s: Partial<BalloonsReply['sources']>): string => [
+  s.aprs === 'unknown' ? s.aprsReason || 'APRS could not listen' : '',
+  ['connecting', 'waiting', 'blocked', 'error', 'quiet'].includes(s.sondehub ?? '') ? 'SondeHub: ' + (s.sondehubDetail || s.sondehub) : s.sondehubGap ? GAP : '',
+].filter(Boolean).join('. ');
 export const KIND_NAMES: Record<Balloon['kind'], string> = { radiosonde: 'Weather balloon', amateur: 'Amateur balloon', aprs: 'APRS balloon' };
 export const direction = (deg: number) => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(deg / 45) % 8];
 export const milesText = (m: number) => (m < 1 ? 'less than 1 mile' : Math.round(m) === 1 ? '1 mile' : Math.round(m).toLocaleString('en-US') + ' miles');

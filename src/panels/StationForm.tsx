@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { fromGrid, toGrid } from '../../shared/geo.ts';
+import { decimal } from '../../shared/number.ts';
 import type { Antenna, StationBasics as Station } from '../../shared/types.ts';
 import { getMap } from '../map/current.ts';
 import { api, edits, saveStation, send, setState, toast, useStore } from '../store.ts';
@@ -7,7 +8,14 @@ import { api, edits, saveStation, send, setState, toast, useStore } from '../sto
 const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="field"><span>{label}</span>{children}</label>;
 function Num({ label, value, onChange, optional }: { label: string; value: number | undefined; onChange: (v: number | undefined) => void; optional?: boolean }) {
   const [text, setText] = useState(value === undefined ? '' : String(value));
-  return <Field label={label}><input inputMode="decimal" required={!optional} value={text} onChange={(e) => { setText(e.target.value); const n = parseFloat(e.target.value); onChange(Number.isFinite(n) ? n : undefined); }} /></Field>;
+  return <Field label={label}><input inputMode="decimal" required={!optional} value={text} onBlur={() => { const n = decimal(text); if (Number.isFinite(n)) setText(String(n)); }}
+    onChange={(e) => {
+      setText(e.target.value);
+      const n = decimal(e.target.value);
+      // The browser does not send the form while a field has such a message.
+      e.target.setCustomValidity(e.target.value.trim() && !Number.isFinite(n) ? 'Enter only a number, such as 41.5' : '');
+      onChange(Number.isFinite(n) ? n : undefined);
+    }} /></Field>;
 }
 /** Quotes a CSV cell, and defuses spreadsheet formulas in names that came from the internet. */
 const cell = (v: unknown) => { const s = String(v ?? ''); return '"' + (/^[=+@-]/.test(s) && !/^-?[0-9.]+$/.test(s) ? "'" : '') + s.replace(/"/g, '""') + '"'; };
@@ -67,7 +75,7 @@ export function StationForm() {
       <Field label="Grid square"><input value={grid} onChange={(e) => { setGrid(e.target.value); const p = e.target.value.length >= 4 ? fromGrid(e.target.value) : null; if (p) { set({ ...s, ...p }); setRev(rev + 1); } }} /></Field>
       <div className="two" key={'ll' + rev}><Num label="Latitude" value={s.lat} onChange={(v) => { if (v !== undefined) { patch({ lat: v }); setGrid(toGrid(v, s.lon)); } }} /><Num label="Longitude" value={s.lon} onChange={(v) => { if (v !== undefined) { patch({ lon: v }); setGrid(toGrid(s.lat, v)); } }} /></div>
       <button type="button" onClick={() => { toast('Click your location on the map.'); getMap()?.once('click', (e) => place(Math.round(e.lngLat.lat * 1e4) / 1e4, Math.round(e.lngLat.wrap().lng * 1e4) / 1e4)); }}>Pick on map</button>
-      <p className="dim">Stored only on this computer. Weather services get it rounded to about 10 km; spotting services get your callsign and grid square.</p>
+      <p className="dim">Stored only on this computer. Weather services get it rounded to about 10 km; spotting services get your callsign and grid square. The coverage, aircraft and air quality layers tell other services roughly which area you look at; the README lists them all.</p>
     </section>
     <section><h2>Radios</h2>{s.radios.map((r, i) => <fieldset key={r.id}>
       <Field label="Name"><input required value={r.name} onChange={(e) => patch({ radios: s.radios.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} /></Field>

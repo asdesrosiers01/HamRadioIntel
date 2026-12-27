@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KINDS, type Notice, type RuleStatus } from '../../shared/notices.ts';
+import { KINDS, noAlerts, type Notice, type RuleStatus } from '../../shared/notices.ts';
 import { flyTo } from '../map/current.ts';
 import { ago } from '../map/kit.ts';
 import { alertsHere, desktopState, setAlertsHere } from '../notify.ts';
@@ -42,9 +42,6 @@ function Alerts() {
   if (!n) return <section><h2>Alerts</h2><p className="dim">Loading alerts…</p></section>;
   const list = activeAlerts(n.active);
   const failed = n.rules.filter((r) => r.state === 'unknown');
-  const checked = n.rules.filter((r) => r.state === 'ok');
-  // The oldest of the good checks, so the time holds for all of them.
-  const since = checked.length ? Math.min(...checked.map((r) => r.okAt!)) : null;
   const muted = Object.entries(n.mutes);
   // With a small log nearly every station is needed. They must not push the other alerts out of sight.
   const needed = list.filter((x) => x.kind === 'dx');
@@ -54,8 +51,7 @@ function Alerts() {
     {!n.on ? <p>Alerts are turned off. Turn them on under Setup, Alerts.</p>
       : list.length ? <><ul className="alerts">{shown.map((x) => <Alert key={x.id} n={x} />)}</ul>
         {needed.length > 3 ? <button onClick={() => setAllNeeded(!allNeeded)}>{allNeeded ? 'Show fewer needed stations' : 'Show ' + (needed.length - 3) + ' more needed stations'}</button> : null}</>
-      : since !== null ? <p>No {n.dismissed ? 'other ' : ''}active alerts. Checked {hm(since)}.</p>
-      : n.rules.some((r) => r.state === 'waiting') ? <p className="dim">Checking…</p> : <p>Nothing is being checked for alerts.</p>}
+      : <p>{noAlerts(n.rules, n.dismissed, hm)}</p>}
     {n.on && n.dismissed ? <p className="dim">{n.dismissed === 1 ? '1 alert you dismissed is' : n.dismissed + ' alerts you dismissed are'} still in force.</p> : null}
     {n.on ? failed.map((r) => <p className="err" key={r.kind}>{r.name} could not be checked{r.okAt ? ' since ' + hm(r.okAt) : r.checkedAt ? ' at ' + hm(r.checkedAt) : ''} ({r.reason})</p>) : null}
     {muted.map(([k, until]) => <p key={k}>{KINDS[k]?.name ?? k} muted until {hm(until)}. <button onClick={() => act('mute', { kind: k, until: 0 })}>End mute</button></p>)}

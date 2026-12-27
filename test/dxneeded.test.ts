@@ -65,6 +65,11 @@ test('LoTW, card and credit confirm; eQSL and QRZ do not; a DXCC credit confirms
   const l = readLog([contact({ state: 'ME', grid: 'FN54' })], [{ dxcc: 291 }, { dxcc: 339 }], ref);
   assert.deepEqual([l.country.get(291)!.confirmed, l.country.get(339)!.confirmed, l.state.get('ME')!.confirmed, l.grid.get('FN54')!.confirmed], [true, true, false, false]);
 });
+test('a contact with a grid and no state counts for the state, if the grid lies in one', () => {
+  const l = readLog([contact({ grid: 'FN54ab', confirmed: ['lotw'] }), contact({ grid: 'EN10' }), contact({ dxcc: 1, grid: 'FN54' })], [], ref);
+  assert.deepEqual([...l.state], [['ME', { confirmed: false, other: [] }]], 'worked, but not known to be confirmed; a shared grid gives none');
+  assert.deepEqual(brief(needs([{ grid: 'FN54ab' }], [contact({ grid: 'FN54ab' })])), []);
+});
 test('RR73 is not a grid', () => {
   assert.deepEqual([grid4('RR73'), grid4('rr73'), grid4('fn54ab'), grid4('FN'), grid4(null), grid4('ZZ99')], [null, null, 'FN54', null, null, null]);
   assert.deepEqual([...readLog([contact({ grid: 'RR73', vucc: ['EN10', 'EN11'] })], [], ref).grid.keys()], ['EN10', 'EN11']);
@@ -103,6 +108,16 @@ test('a second source that names another country makes it uncertain', () => {
   assert.deepEqual(brief(needs([{ call: 'JA1ABC', dxcc: 230 }])), [['country Japan uncertain']]);
   assert.deepEqual(brief(needs([{ call: 'JA1ABC', dxcc: 339 }])), [['country Japan likely']]);
 });
+test('a grid in another country makes the country uncertain', () => {
+  const log = [contact({ state: 'TX', grid: 'EM12' })];
+  const r = needs([{ call: 'KH6XX', grid: 'EM12aa' }], log);
+  assert.deepEqual(brief(r), [['country Hawaii uncertain']]);
+  assert.match(r[0].needs[0].why, /reports grid EM12aa, which is elsewhere/);
+  assert.deepEqual(titles(items([{ call: 'KH6XX', grid: 'EM12aa' }]), { kinds: ['country'] }), []);
+  const country = (call: string, grid: string, more: Partial<Sighting> = {}) => needs([{ call, grid, ...more }], [contact({ dxcc: 339 })])[0].needs[0].grade;
+  assert.deepEqual([country('KH6XX', 'BL11'), country('K1ABC', 'FN54'), country('K1ABC', 'JO65'), country('DL1ABC', 'EM12'), country('DL1ABC', 'JO65')], ['likely', 'likely', 'uncertain', 'uncertain', 'likely']);
+  assert.deepEqual([country('VE7ABC', 'CN89'), country('KH6/K1ABC', 'FN54'), country('KH6/K1ABC', 'FN54', { gridGrade: 'reported' })], ['likely', 'likely', 'uncertain'], 'neighbours share grids; PSK Reporter can give the home of a portable station');
+});
 test('what is not a station to work is left out', () => {
   assert.deepEqual(needs([
     { call: 'JA1ABC', mode: 'WSPR' }, { call: 'JA1ABC', time: NaN }, { call: 'JA1ABC', time: NOW + 60 * MIN }, { call: 'JA1ABC', time: NOW - 61 * MIN }, { call: 'JA1ABC', band: '' }, { call: 'JA1ABC', mhz: NaN },
@@ -126,6 +141,7 @@ test('open: heard here, heard nearby, predicted', async () => {
   assert.deepEqual(await open({ decodes: [decode], reports: [report()] }), { state: 'here', text: 'Open: heard here 2 min ago' });
   assert.equal((await open({ decodes: [{ ...decode, call: null, message: 'W9XYZ JA1ABC R-10' }] })).state, 'here');
   assert.equal((await open({ decodes: [{ ...decode, mhz: 7.074 }] })).state, 'no', 'heard on another band');
+  assert.equal((await open({ decodes: [{ ...decode, mhz: null }] })).state, 'no', 'heard, but the band is not known');
   assert.deepEqual(await open({ reports: [report()] }), { state: 'nearby', text: 'Open: heard nearby 6 min ago' });
   assert.equal((await open({ reports: [report({ txLat: 35, txLon: 137, rxLat: 41, rxLon: -97 })] })).state, 'nearby', 'either direction');
   assert.deepEqual(await open({ path: sure }), { state: 'predicted', text: 'Open: predicted, 95% chance' });
@@ -168,6 +184,12 @@ test('outside the segment is listed, not alerted; without a class nothing is hel
   assert.deepEqual([licenceNote(i, { licence: 'general' }, no), licenceNote(i, { licence: 'none' }, no), licenceNote(i, {}, no)], [OUTSIDE, '', '']);
   const list = items([{ call: 'JA1ABC' }], { licence: OUTSIDE });
   assert.deepEqual([list.length, titles(list), titles(list, { licenceOnly: false })], [1, [], ['New country: Japan on 20m']]);
+});
+test('an unknown mode is not "outside your segment"', () => {
+  const note = (mhz: number, licence: 'technician' | 'general' | 'extra', mode = '', info = '59') => licenceNote({ mhz, mode, info }, { licence });
+  assert.deepEqual([note(50.115, 'general'), note(50.115, 'extra'), note(144.2, 'general'), note(10.135, 'general'), note(5.357, 'general')], ['', '', '', '', '']);
+  assert.deepEqual([note(5.357, 'technician'), note(10.135, 'technician'), note(14.01, 'general', 'CW'), note(14.2, 'general', 'SSB')], Array(4).fill(OUTSIDE));
+  assert.deepEqual(titles(items([{ call: 'F5ABC', band: '6m', mhz: 50.115, mode: '', info: '59' }], { licence: note(50.115, 'general') })), ['New country: France on 6m']);
 });
 test('the same need stays silent for the chosen hours, and another band alerts', () => {
   const alerts = { on: true, quietOn: false, quietFrom: '22:00', quietTo: '07:00', through: [], maxPerHour: 60, kinds: ['dx'] };
@@ -243,5 +265,18 @@ test('when every spot source fails, that is not "nothing needed"', async () => {
   assert.match(r.reason, /not known/);
   await s.live();
   await until('the rule', async () => (await dxRule(s)).state === 'unknown');
+});
+test('with one spot source down, nothing found is "could not check"', async () => {
+  const empty: Fixture = { match: 'dxsummit', body: [] };
+  const psk: Fixture = { match: 'pskreporter', body: '<receptionReports></receptionReports>' };
+  const state = async (...fixtures: Fixture[]) => {
+    const s = await start({ settings: only, fixtures });
+    assert.equal((await s.send('log', 'POST', { adif: ADIF })).status, 200);
+    await s.live();
+    await until('the rule', async () => !['waiting', 'off'].includes((await dxRule(s)).state));
+    const r = await dxRule(s);
+    return [r.state, r.reason];
+  };
+  assert.deepEqual(await Promise.all([state(empty, psk, parks), state(psk, parks)]), [['ok', ''], ['unknown', 'DX Summit cluster could not be read']]);
 });
 test('one feature module with one rule', () => { assert.deepEqual(feature.rules!.map((r) => r.kind), ['dx']); });

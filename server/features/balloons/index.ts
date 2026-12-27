@@ -60,7 +60,7 @@ export const feature: ServerFeature = {
       const now = Date.now();
       const aprs = hearAprs(now);
       const link = settings().sondehubOn ? linkNow() : undefined;
-      return { balloons: listBalloons(now), sources: { aprs: aprs.state === 'ok' ? 'on' : aprs.state, aprsReason: aprs.reason, sondehub: link?.state ?? 'off', sondehubDetail: link?.detail ?? '' } };
+      return { balloons: listBalloons(now), sources: { aprs: aprs.state === 'ok' ? 'on' : aprs.state, aprsReason: aprs.reason, sondehub: link?.state ?? 'off', sondehubDetail: link?.detail ?? '', sondehubGap: settings().sondehubOn && !!reader?.health().gap } };
     });
   },
   start(ctx) {

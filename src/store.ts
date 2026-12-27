@@ -16,7 +16,7 @@ export async function api<T = any>(path: string, init?: RequestInit): Promise<T>
 export const send = (path: string, method: 'PUT' | 'POST', body: unknown) =>
   api(path, { method, headers: { 'Content-Type': 'application/json', 'X-HRI': '1' }, body: JSON.stringify(body) });
 
-export type LayerStatus = { state: 'loading' | 'ok' | 'empty' | 'error'; note?: string };
+export type LayerStatus = { state: 'loading' | 'ok' | 'empty' | 'partial' | 'error'; note?: string };
 export type Decode = { time: number; snr: number; message: string; mhz: number | null; call: string | null; lat: number | null; lon: number | null };
 export type Toast = { id: number; text: string; title?: string; urgent?: boolean };
 export type State = {

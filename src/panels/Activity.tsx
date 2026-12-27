@@ -27,7 +27,7 @@ export function Spots() {
     <div className="row"><Seg label="Kind" value={kind} options={['All', 'DX', 'POTA', 'SOTA']} onChange={setKind} />
       <select aria-label="Band" value={band} onChange={(e) => setBand(e.target.value)}><option value="">All bands</option>{ALL_BANDS.map((b) => <option key={b.id}>{b.id}</option>)}</select></div>
     {errors.map((e) => <p className="err" key={e}>{e}</p>)}
-    {!rows.length ? <p className="dim">{dx.data || pota.data ? 'Nothing spotted with these filters.' : 'Loading spots…'}</p> : <ul className="spots">{rows.slice(0, 150).map((r, i) => <li key={r.call + r.khz + i}>
+    {!rows.length ? <p className="dim">{dx.data || pota.data ? (errors.length ? 'Nothing spotted with these filters in the sources that could be read.' : 'Nothing spotted with these filters.') : errors.length ? 'No spots could be read.' : 'Loading spots…'}</p> : <ul className="spots">{rows.slice(0, 150).map((r, i) => <li key={r.call + r.khz + i}>
       <button className="spot" onClick={() => flyTo(r.lat, r.lon)}>
         <b>{r.call}</b><span className="num">{(r.khz / 1000).toFixed(4)}{r.mode ? ' ' + r.mode : ''}</span><span className="dim">{ago(r.time)}</span>
         <span className="wide">{r.what}</span><span className="wide dim">{r.kind} · {Math.round(distanceKm(st, r)).toLocaleString()} km at {Math.round(bearingDeg(st, r))}°</span>
@@ -44,7 +44,7 @@ export function News() {
   const down = st.data?.feeds.filter((f) => !f.ok) ?? [];
   return <>
     <section><div className="row"><h2>Headlines</h2><Seg label="Topic" value={topic} options={Object.keys(TOPICS)} onChange={setTopic} /></div>
-      {n.error ? <p className="err">{n.error}</p> : !n.data ? <p className="dim">Loading…</p> : null}
+      {n.error ? <p className="err">{n.error}</p> : !n.data ? <p className="dim">Loading…</p> : !n.data.length ? <p className="err">No headlines could be read.</p> : !rows.length ? <p className="dim">No headlines on this topic.</p> : null}
       <ul className="list">{rows.map((x, i) => <li key={i}>{x.link ? <a href={x.link} target="_blank" rel="noopener noreferrer">{x.title}</a> : x.title}<small>{x.source}{x.time ? ', ' + ago(x.time) : ''}</small></li>)}</ul></section>
     <section><h2>Data sources</h2><p>{st.data ? (st.data.feeds.length - down.length) + ' of ' + st.data.feeds.length + ' sources used so far are working.' : 'Checking…'}</p>
       <ul className="list">{down.map((f) => <li key={f.feed}>{f.feed}: {f.error}<small>{f.lastGood ? 'Showing data from ' + ago(f.lastGood) : 'No data yet'}</small></li>)}</ul></section>

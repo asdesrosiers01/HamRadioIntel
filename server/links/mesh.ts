@@ -64,8 +64,10 @@ export function meshcore(c: { transport: string; path?: string; host?: string; p
     set('mesh', { state: 'connecting' });
     try {
       if (c.transport === 'tcp') {
-        const s = net.connect({ host: c.host ?? '127.0.0.1', port: c.port ?? 5000 }, () => run(s));
+        // The radio can be silent for hours. Without keepalive, one that vanished would stay "connected".
+        const s = net.connect({ host: c.host ?? '127.0.0.1', port: c.port ?? 5000 }, () => { s.setTimeout(0); s.setKeepAlive(true, 30000); run(s); });
         close = () => s.destroy();
+        s.setTimeout(10000, () => s.destroy(new Error('No answer from the radio')));
         s.on('error', (e) => retry(e.message));
         s.on('close', () => retry('Disconnected'));
       } else {

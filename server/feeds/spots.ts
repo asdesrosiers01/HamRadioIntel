@@ -1,6 +1,6 @@
 // Who is on the air: WSPR, PSK Reporter, POTA, DX cluster, and summits seen on the cluster.
 import { XMLParser } from 'fast-xml-parser';
-import { json, memo, text } from '../cache.ts';
+import { isList, json, memo, parseJson, text } from '../cache.ts';
 import { station, validCall } from '../config.ts';
 import { fromGrid, toGrid, type LatLon } from '../../shared/geo.ts';
 import { HF_BANDS, bandOf } from '../../shared/bands.ts';
@@ -14,7 +14,7 @@ export type Spot = {
 const utc = (s: string) => Date.parse(s.replace(' ', 'T') + (/Z$/.test(s) ? '' : 'Z'));
 
 async function wspr<T = any>(sql: string, ttl: number): Promise<T[]> {
-  const r = await json('https://db1.wspr.live/?query=' + encodeURIComponent(sql + ' FORMAT JSONCompact'), { feed: 'WSPR.live', ttl, disk: false });
+  const r = await json('https://db1.wspr.live/?query=' + encodeURIComponent(sql + ' FORMAT JSONCompact'), { feed: 'WSPR.live', ttl, disk: false, check: (b) => isList(JSON.stringify(parseJson(b)?.data ?? null)) });
   return r.data;
 }
 const bandId = (code: number) => HF_BANDS.find((b) => b.wspr === Number(code))?.id;
@@ -81,7 +81,7 @@ export async function psk(kind: 'mine' | 'area'): Promise<Spot[]> {
 }
 
 export async function pota() {
-  const r = await json<any[]>('https://api.pota.app/spot/activator', { feed: 'Parks on the Air', ttl: 60, disk: false });
+  const r = await json<any[]>('https://api.pota.app/spot/activator', { feed: 'Parks on the Air', ttl: 60, disk: false, check: isList });
   return r.filter((s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude)).map((s) => ({
     call: s.activator, khz: Number(s.frequency), mode: s.mode, ref: s.reference, name: s.name, where: s.locationDesc,
     lat: s.latitude, lon: s.longitude, time: utc(s.spotTime), by: s.spotter, note: s.comments ?? '',
@@ -91,7 +91,7 @@ export async function pota() {
 export type DxSpot = { time: number; call: string; de: string; khz: number; info: string; country: string; lat: number; lon: number; deLat: number | null; deLon: number | null; band: string; summit: string | null };
 const SUMMIT = /\b([A-Z0-9]{1,3}\/[A-Z]{2}-\d{3})\b/;
 export async function dx(): Promise<DxSpot[]> {
-  const r = await json<any[]>('http://www.dxsummit.fi/api/v1/spots', { feed: 'DX Summit cluster', ttl: 60, disk: false });
+  const r = await json<any[]>('http://www.dxsummit.fi/api/v1/spots', { feed: 'DX Summit cluster', ttl: 60, disk: false, check: isList });
   return r.flatMap((s) => {
     if (!Number.isFinite(s.dx_latitude) || !Number.isFinite(s.dx_longitude)) return [];
     const khz = Number(s.frequency);

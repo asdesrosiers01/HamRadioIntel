@@ -76,7 +76,8 @@ test('both forms of one contact give one record, decodes keep their grid, and no
   await from.send(logged({ call: 'not a call' }));
   await from.send(logged({ on: when(T, 3) }));
   await from.send(wsjtxPacket(12, text('nonsense')));
-  await until('four results', () => page.named('log').length === 4);
+  // Contacts that come while the log is being written share the next write, so the number of messages varies.
+  await until('both contacts', async () => page.named('log').length > 0 && (await log(s)).length === 2);
   await until('the bad ones are counted', async () => (await stats(s, 'WSJT-X')).ignored === 3);
   const all = (await log(s)).sort((a, b) => a.call.localeCompare(b.call));
   assert.deepEqual(all.map((q) => [q.call, q.band, q.mode, q.time, q.grid, q.lat, q.sources]), [
@@ -105,6 +106,20 @@ test('a contact that cannot be saved is named on the link, once, until it is sav
   await sendUdp(port, adif());
   await until('the message ends', async () => (await link(s, 'WSJT-X')).detail === undefined);
   assert.equal((await log(s)).length, 1);
+});
+
+test('many contacts in one message are one write, with a limit', async () => {
+  const port = await freeUdp();
+  const s = await start({ integrations: { wsjtx: { enabled: true, port } } });
+  await until('listening', async () => (await link(s, 'WSJT-X')).state === 'listening');
+  const page = await s.live();
+  const many = (n: number, day: string) => wsjtxPacket(12, text('<EOH>' + Array.from({ length: n }, (_, i) => '<CALL:5>Q' + (1000 + i) + '<QSO_DATE:8>' + day + '<BAND:3>20m<EOR>').join('')));
+  await sendUdp(port, many(80, '20260102'));
+  await until('80 contacts', async () => (await log(s)).length === 80);
+  assert.deepEqual(page.named('log').map((r) => r.added), [80], 'one write');
+  await sendUdp(port, many(130, '20260103'));
+  await until('the first 100', async () => (await log(s)).length === 180);
+  assert.match((await stats(s, 'WSJT-X')).error, /^30 contacts in one message were not saved/);
 });
 
 // --- N1MM Logger+ -----------------------------------------------------------------------------------
@@ -194,6 +209,12 @@ test('N3FJP: messages together, split, cut short and without an end', () => {
   read('<CMD>' + 'x'.repeat(1024 * 1024));
   read('</CMD><CMD><E></CMD>');
   assert.deepEqual([got, over], [['<A>', '<B>', '<C>', '<D>', '<E>'], 1]);
+  // Many ends after a long text without a start took 14 seconds.
+  const slow = n3fjpMessages(() => {});
+  slow('x'.repeat(983040));
+  const from = Date.now();
+  slow('</CMD>'.repeat(10922));
+  assert.ok(Date.now() - from < 1000, Date.now() - from + ' ms');
 });
 test('N3FJP: entered contacts are checked, and details are used only for the same contact', () => {
   const { id, qso } = parseEntered(entered('q1test'));

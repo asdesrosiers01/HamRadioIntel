@@ -19,21 +19,25 @@ export function mountLive(app: Express, allowed: (req: Request) => boolean) {
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' }).flushHeaders();
     const write = (s: string) => {
       // A page that stopped reading would otherwise fill the memory of the server.
-      if (res.writableLength > MAX_UNSENT) res.destroy(); else res.write(s);
+      if (res.writableLength > MAX_UNSENT) drop(); else res.write(s);
     };
     const send = (event: string, data: unknown) => write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n');
     live.on('event', send);
-    const beat = setInterval(() => { if (allowed(req)) write(': ok\n\n'); else res.end(); }, BEAT);
+    const beat = setInterval(() => { if (allowed(req)) write(': ok\n\n'); else drop(); }, BEAT);
     open++;
     pageOpened();
     let done = false;
-    res.on('close', () => {
+    const over = () => {
       if (done) return;
       done = true;
       open--;
       live.off('event', send);
       clearInterval(beat);
       pageClosed();
-    });
+    };
+    // A page that does not read can take long to close, and nothing may be written to it meanwhile.
+    const drop = () => { over(); res.destroy(); };
+    res.on('close', over);
+    res.on('error', drop);
   });
 }

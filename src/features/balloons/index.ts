@@ -1,7 +1,7 @@
 import type { Map as MlMap } from 'maplibre-gl';
-import { heightText, KIND_NAMES, mhzText, phaseText, type BalloonsReply } from '../../../shared/features/balloons.ts';
+import { heightText, KIND_NAMES, mhzText, phaseText, sourceProblem, type BalloonsReply } from '../../../shared/features/balloons.ts';
 import { greatCircle, unwrap } from '../../../shared/geo.ts';
-import { ago, dot, lines, ln, pt, range, tag, vector, type F, type Handle } from '../../map/kit.ts';
+import { ago, counted, dot, lines, ln, pt, range, tag, vector, type F, type Handle } from '../../map/kit.ts';
 import { api } from '../../store.ts';
 import type { ClientFeature } from '../types.ts';
 import { BalloonsPanel } from './BalloonsPanel.tsx';
@@ -29,6 +29,7 @@ function make(map: MlMap, id: string): Handle {
   const extra = id + '-credit';
   let gone = false;
   let shown = 0;
+  let sources: Partial<BalloonsReply['sources']> = {};
   // The map names the sources of its layers, so the credit is a layer of its own, there only while SondeHub data is.
   const credit = (on: boolean) => {
     if (on === !!map.getSource(extra)) return;
@@ -46,11 +47,16 @@ function make(map: MlMap, id: string): Handle {
     const data = await api<BalloonsReply>('balloons');
     const r = draw(data);
     shown = data.balloons.length;
+    sources = data.sources;
     if (!gone) credit(r.sondehub);
     return r.features;
   })(map, id);
   return {
-    update: async () => { await base.update(); return shown; },
+    update: async () => {
+      await base.update();
+      if (sources.aprs === 'off' && sources.sondehub === 'off') return 'Off. Turn on APRS or SondeHub under Setup.';
+      return counted(shown, sourceProblem(sources));
+    },
     remove: () => { gone = true; credit(false); base.remove(); },
   };
 }

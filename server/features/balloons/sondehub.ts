@@ -7,6 +7,7 @@ import { distanceKm, type LatLon } from '../../../shared/geo.ts';
 import { atomicWrite, USER_AGENT } from '../../cache.ts';
 import type { LinkState } from '../../core/links.ts';
 import { Blocked, type LinkApi } from '../../core/supervise.ts';
+import { BREAK_MS } from './rule.ts';
 import { MAX_MESSAGE, Refused, runMqtt, webSocket, type Client, type Transport } from './mqtt.ts';
 
 const API = 'https://api.v2.sondehub.org/sondes';
@@ -135,8 +136,8 @@ export type Reader = {
   open(signal: AbortSignal, api: LinkApi): Promise<void>;
   /** Forget silent balloons. */
   sweep(): void;
-  /** since: when it stopped working, or null if it works. never: it has not worked yet. */
-  health(): { since: number | null; never: boolean };
+  /** since: when it stopped working, or null if it works. never: it has not worked yet. gap: balloons already in the air may be missing. */
+  health(): { since: number | null; never: boolean; gap: boolean };
   watched(): string[];
 };
 
@@ -147,7 +148,12 @@ export function createReader(o: ReaderOptions): Reader {
   let client: Client | null = null;
   let show = () => {};
   let refused = false;
-  let asked = false;
+  /** The start query is wanted: at first, and after each break, because the live feed only announces new balloons. */
+  let wanted = true;
+  let asking = false;
+  let gap = true;
+  /** Since when new balloons are not heard, or null while connected. */
+  let away: number | null = Date.now();
   let lastMessage = 0;
   let triedAgain = false;
   let since: number | null = Date.now();
@@ -234,13 +240,19 @@ export function createReader(o: ReaderOptions): Reader {
   }
   /** What is in the air now. The live feed only announces new balloons. */
   async function startQuery(signal: AbortSignal) {
-    if (asked || await claim(o.file, 'queryAt')) { asked = true; return; }
-    asked = true;
+    if (!wanted || asking) return;
+    asking = true;
+    try { await ask(signal); } finally { asking = false; }
+  }
+  async function ask(signal: AbortSignal) {
+    if ((await load(o.file)).notBefore > Date.now() || await claim(o.file, 'queryAt')) return;
     signal.throwIfAborted();
     const { lat, lon } = o.publicHere;
     try {
       hear('radiosonde', JSON.parse(await get(API + '?lat=' + lat + '&lon=' + lon + '&distance=' + Math.round(o.settings.watchKm * 1000) + '&last=3600', signal)));
-    } catch (e) { if (e instanceof Blocked || e instanceof Busy || signal.aborted) throw e; /* the live feed can do without */ }
+      wanted = gap = false;
+      if (away !== null) away = Date.now();
+    } catch (e) { if (e instanceof Blocked || e instanceof Busy || signal.aborted) throw e; /* asked again later; until then health() tells of the gap */ }
   }
 
   return {
@@ -261,12 +273,16 @@ export function createReader(o: ReaderOptions): Reader {
             never = false;
             since = null;
             lastMessage = Date.now();
+            if (away !== null && Date.now() - away >= BREAK_MS) wanted = gap = true;
+            away = null;
             show = () => {
               const silent = Date.now() - lastMessage;
               if (silent >= QUIET_MS) api.up('Connected, but nothing heard for ' + Math.round(silent / MIN) + ' minutes', 'quiet');
               else api.up('Following ' + watched.size + (watched.size === 1 ? ' balloon' : ' balloons'));
             };
             quiet = setInterval(() => {
+              // Does nothing if it was answered, or was asked less than 30 minutes ago.
+              startQuery(signal).then(show, (e) => { if (e instanceof Blocked) c.end(e); });
               if (Date.now() - lastMessage < QUIET_MS) return;
               // Connecting again may help once. After that, silence is only reported.
               if (!triedAgain) { triedAgain = true; return c.end(new Error('Nothing heard for 10 minutes')); }
@@ -282,13 +298,14 @@ export function createReader(o: ReaderOptions): Reader {
         throw e;
       } finally {
         clearInterval(quiet);
+        if (client) { wanted = true; away = Date.now(); }
         client = null;
         show = () => {};
         since ??= Date.now();
       }
     },
     sweep: choose,
-    health: () => ({ since, never }),
+    health: () => ({ since, never, gap: gap || (away !== null && Date.now() - away >= BREAK_MS) }),
     watched: () => [...watched],
   };
 }

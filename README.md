@@ -139,7 +139,10 @@ What other services receive, besides your network address:
 |---|---|
 | Weather services, and NOAA for the lightning alert | Your location rounded to about 10 km. The National Weather Service uses it to find your forecast zone and office. Rounding can pick a neighbouring zone; correct it under **Setup**, **Severe weather**. |
 | Spotting services | Your callsign and grid square |
-| Map tile, lightning and smoke image servers | The area you are viewing, straight from your browser |
+| Map, font, lightning and smoke image servers | The area you are viewing, straight from your browser, and the address of this page. Over Tailscale that is the full name of the computer and your tailnet |
+| AWS Terrain Tiles, for VHF/UHF coverage | The map squares around your station, each roughly 60 km wide |
+| adsb.lol and OpenSky, for aircraft | The middle of the map you are viewing, rounded to 1 degree |
+| Open-Meteo, for air quality | Points around the middle of the map you are viewing |
 | APRS-IS, only if you turn it on | Your callsign, your location rounded to 0.1 degree, and a distance, as plain text |
 | SondeHub, only if you turn it on | Your location rounded to 0.1 degree, a distance, the balloons you follow, and a random name for this program |
 

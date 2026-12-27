@@ -15,7 +15,7 @@ Stations on the air now that would give you a new country, US state or grid, and
 
 **Stations** come from DX Summit, Parks on the Air, PSK Reporter reports that begin or end near you, and WSJT-X on this computer. WSPR signals are never needed stations.
 
-**Country.** Worked out from the callsign on this computer. No callsign from your log or the spots is sent anywhere. Calls with /MM or /AM belong to no country, and an unclear call gets none. If another source names another country, the station is marked uncertain and does not alert.
+**Country.** Worked out from the callsign on this computer. No callsign from your log or the spots is sent anywhere. Calls with /MM or /AM belong to no country, and an unclear call gets none. If another source names another country, or the station's grid is in the United States and its callsign is not, or the other way round, the station is marked uncertain and does not alert. Canada and Mexico share grids with the United States, so there a grid tells nothing.
 
 **State.**
 
@@ -29,6 +29,7 @@ Stations on the air now that would give you a new country, US state or grid, and
 - The number in a callsign is never used. The District of Columbia counts as Maryland.
 - For portable calls a grid gives only a possible state or grid.
 - Grids from PSK Reporter may be the home location.
+- A contact in your log without a state counts as worked for the state of its grid, if the grid lies in one state. It never counts as confirmed.
 
 **Needed** means never worked. You can change that to never confirmed: LoTW, card and credit count; eQSL and QRZ are shown but do not count. A DXCC credit confirms only the country.
 
@@ -38,9 +39,9 @@ Stations on the air now that would give you a new country, US state or grid, and
 2. **Heard nearby**: a station within 150 km of you and one within 1000 km of the target heard each other, one way or both, on that band in the last 30 minutes. The report must span at least half the distance to the target.
 3. **Predicted**: the model gives at least a 60% chance. This counts only on 80, 40, 30, 20 and 17 m, because the model has weak or no skill on the other bands.
 
-**Alerts** need a sure country, state or grid, an open band and a spot from the last 15 minutes. HF grids are listed but do not alert. The same need on the same band stays silent for 12 hours. One station gives one alert, for the best thing it offers. If you have chosen a licence class, stations outside your segment are listed but do not alert.
+**Alerts** need a sure country, state or grid, an open band and a spot from the last 15 minutes. HF grids are listed but do not alert. The same need on the same band stays silent for 12 hours. One station gives one alert, for the best thing it offers. If you have chosen a licence class, stations outside your segment are listed but do not alert. A spot that does not name its mode counts as outside only if no mode would fit.
 
-If no source of spots can be read, the page says so. That is not the same as "nothing needed".
+If DX Summit, Parks on the Air or PSK Reporter cannot be read and nothing needed is found, the page and **Now** say so. That is not the same as "nothing needed".
 
 ## Limits
 

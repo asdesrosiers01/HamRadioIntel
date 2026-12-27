@@ -1,5 +1,5 @@
 // The balloon alert. Distances are worked out here, from the exact station.
-import { direction, heightText, KIND_NAMES, mhzText, milesText, phaseText, type Balloon, type Settings } from '../../../shared/features/balloons.ts';
+import { direction, GAP, heightText, KIND_NAMES, mhzText, milesText, phaseText, type Balloon, type Settings } from '../../../shared/features/balloons.ts';
 import type { Finding, Verdict } from '../../../shared/notices.ts';
 
 const MIN = 60000;
@@ -9,7 +9,7 @@ export const BREAK_MS = 20 * MIN;
 export type Sources = {
   aprs: { state: 'ok' | 'unknown' | 'off'; reason: string };
   /** since: when it stopped working, or null if it works. */
-  sondehub: { on: boolean; since: number | null; never: boolean; reason: string };
+  sondehub: { on: boolean; since: number | null; never: boolean; /** Balloons already in the air may be missing. */ gap?: boolean; reason: string };
 };
 const hm = (t: number) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
@@ -39,7 +39,7 @@ export function balloonVerdict(balloons: readonly Balloon[], from: Sources, s: S
   const h = from.sondehub;
   const why = [
     from.aprs.state === 'unknown' ? from.aprs.reason || 'APRS could not listen' : '',
-    h.on && h.since !== null && (h.never || now - h.since >= BREAK_MS) ? 'SondeHub is not connected' + (h.reason ? ': ' + h.reason : '') : '',
+    h.on && h.since !== null && (h.never || now - h.since >= BREAK_MS) ? 'SondeHub is not connected' + (h.reason ? ': ' + h.reason : '') : h.on && h.since === null && h.gap ? GAP : '',
   ].filter(Boolean);
   return why.length ? { state: 'unknown', reason: why.join('. ') } : { state: 'ok', findings };
 }

@@ -15,10 +15,12 @@ export const mayRigSend = (cmd: string) => /^(?:f|m|F [1-9]\d{0,11}|M (?:CW|RTTY
 let rigSend: ((cmd: string, lines: number) => Promise<string[]>) | null = null;
 export function rigctld(host: string, port: number) {
   let stopped = false;
+  // A command that was still waiting fails after the link was turned off, and must not show as a fault then.
+  const say = (v: object) => { if (!stopped) set('rig', v); };
   let sock: net.Socket | null = null;
   let timer: NodeJS.Timeout;
   const connect = () => {
-    set('rig', { state: 'connecting' });
+    say({ state: 'connecting' });
     let buf = '';
     const queue: { lines: number; done: (l: string[]) => void; fail: (e: Error) => void }[] = [];
     const s = (sock = net.connect({ host, port }));
@@ -47,16 +49,16 @@ export function rigctld(host: string, port: number) {
         try {
           const [f] = await send('f', 1);
           const [mode] = await send('m', 2);
-          if (Number(f) / 1e6 !== equipment.rig.mhz || mode !== equipment.rig.mode || equipment.rig.state !== 'connected') set('rig', { state: 'connected', mhz: Number(f) / 1e6, mode, detail: undefined });
-        } catch (e: any) { set('rig', { state: 'error', detail: e.message }); }
+          if (Number(f) / 1e6 !== equipment.rig.mhz || mode !== equipment.rig.mode || equipment.rig.state !== 'connected') say({ state: 'connected', mhz: Number(f) / 1e6, mode, detail: undefined });
+        } catch (e: any) { say({ state: 'error', detail: e.message }); }
         await new Promise((r) => setTimeout(r, 1000));
       }
     });
-    s.on('error', (e) => set('rig', { state: 'error', detail: e.message }));
+    s.on('error', (e) => say({ state: 'error', detail: e.message }));
     s.on('close', () => {
       if (rigSend === send) rigSend = null;
       for (const q of queue) q.fail(new Error('Radio link closed'));
-      if (!stopped) { if (equipment.rig.state === 'connected') set('rig', { state: 'error', detail: 'Disconnected' }); timer = setTimeout(connect, 10000); }
+      if (!stopped) { if (equipment.rig.state === 'connected') say({ state: 'error', detail: 'Disconnected' }); timer = setTimeout(connect, 10000); }
     });
   };
   connect();

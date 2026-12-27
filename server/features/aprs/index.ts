@@ -35,7 +35,11 @@ export const feature: ServerFeature = {
   id: 'aprs',
   sections: ['aprs.isOn', 'aprs.server', 'aprs.isPort', 'aprs.ssid', 'aprs.radiusKm', 'aprs.kissOn', 'aprs.kissHost', 'aprs.kissPort'],
   needs: ['callsign', 'location'],
-  routes(r) { r.get('aprs', () => store.report()); },
+  routes(r) { r.get('aprs', () => {
+    const s = settings();
+    const down = (['internet', 'kiss'] as const).filter((k) => (k === 'internet' ? s.isOn : s.kissOn) && !upSince[k]).map((k) => LINKS[k]);
+    return { ...store.report(), down };
+  }); },
   start() {
     const s = settings();
     if (!s.isOn && !s.kissOn) return store.clear();

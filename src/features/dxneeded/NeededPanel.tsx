@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { isOpen, needTitle, type NeededItem, type NeededReply } from '../../../shared/needed.ts';
+import { isOpen, needTitle, type NeededItem, type NeededReply, unread } from '../../../shared/needed.ts';
 import { flyTo } from '../../map/current.ts';
 import { ago } from '../../map/kit.ts';
 import { onLive, useApi, useNow, useSection } from '../../store.ts';
@@ -41,9 +41,9 @@ export function NeededPanel() {
     {!data ? error ? null : <p className="dim">Comparing spots with your log…</p> : !data.ready ? <p>{data.reason}</p> : <>
       <div className="row"><span className="seg" role="group" aria-label="Needed">{(Object.keys(SHOW) as (keyof typeof SHOW)[]).map((k) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{k}</button>)}</span>
         <button aria-pressed={open} onClick={() => setOpen(!open)}>Open now</button></div>
-      {data.reason ? <p className="err">{data.reason}</p> : list.length ? <Items list={all ? list : list.slice(0, 8)} /> : <p className="dim">{data.items.length ? 'Nothing with these filters.' : 'Nothing on the air now is new for you.'}</p>}
+      {data.reason ? <p className="err">{data.reason}</p> : list.length ? <Items list={all ? list : list.slice(0, 8)} /> : <p className="dim">{data.items.length ? 'Nothing with these filters.' : unread(data.sources) ? 'Nothing new for you from the sources that could be read.' : 'Nothing on the air now is new for you.'}</p>}
       {list.length > 8 ? <button onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + list.length}</button> : null}
-      {down.length ? <p className="dim">Not available now: {down.join(', ')}.</p> : null}
+      {down.length ? <p className={unread(data.sources) ? 'err' : 'dim'}>Not available now: {down.join(', ')}.</p> : null}
       <p className="dim">Your log: {data.log.contacts.toLocaleString()} contacts, {data.log.countries} countries, {data.log.states} states, {data.log.grids} grids.{data.log.estimated ? ' For ' + data.log.estimated.toLocaleString() + ' contacts the country was worked out from the callsign or name.' : ''}</p>
       {month ? <p className="dim">Country data is from {month}.{Date.now() - made > YEAR ? ' Newer callsigns may be missing or wrong.' : ''}</p> : null}
     </>}

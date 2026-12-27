@@ -61,6 +61,8 @@ export function readImage(base64: string, size: number): PNG {
   const b = Buffer.from(base64, 'base64');
   if (b.length < 33 || b.toString('latin1', 1, 4) !== 'PNG') throw new Error('the server did not send an image');
   if (b.readUInt32BE(16) !== size || b.readUInt32BE(20) !== size) throw new Error('the image has the wrong size');
+  // An interlaced image is unpacked without any limit, and the service does not send them.
+  if (b[28] !== 0) throw new Error('the image has a form that is not used here');
   let p: PNG;
   try { p = PNG.sync.read(b); } catch { throw new Error('the image is damaged'); }
   if (p.data.length !== size * size * 4) throw new Error('the image is damaged');

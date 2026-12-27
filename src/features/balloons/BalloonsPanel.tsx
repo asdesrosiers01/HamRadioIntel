@@ -1,4 +1,4 @@
-import { direction, heightText, KIND_NAMES, mhzText, milesText, phaseText, type BalloonsReply } from '../../../shared/features/balloons.ts';
+import { direction, GAP, heightText, KIND_NAMES, mhzText, milesText, phaseText, type BalloonsReply } from '../../../shared/features/balloons.ts';
 import { flyTo } from '../../map/current.ts';
 import { ago } from '../../map/kit.ts';
 import { useApi, useNow } from '../../store.ts';
@@ -12,7 +12,7 @@ export function BalloonList({ data }: { data: BalloonsReply }) {
   return <>
     {none ? <p>Turn on APRS or SondeHub to see balloons.</p> : s.sondehub === 'off' ? <p className="dim">Showing balloons that use APRS only.</p> : null}
     {s.aprs === 'unknown' ? <p className="err">APRS may have missed balloons{s.aprsReason ? ': ' + s.aprsReason : ''}</p> : null}
-    {['waiting', 'blocked', 'error', 'quiet'].includes(s.sondehub) ? <p className="err">SondeHub: {s.sondehubDetail || s.sondehub}</p> : null}
+    {['waiting', 'blocked', 'error', 'quiet'].includes(s.sondehub) ? <p className="err">SondeHub: {s.sondehubDetail || s.sondehub}</p> : s.sondehubGap ? <p className="err">{GAP}</p> : null}
     {balloons.length ? <ul className="balloons-list">{balloons.map((b) => <li key={b.kind + b.id}>
       <div><b>{b.id}</b><button onClick={() => flyTo(b.lat, b.lon, 7)}>Show</button></div>
       <div>{milesText(b.miles)} {direction(b.bearing)} ({Math.round(b.km).toLocaleString()} km)</div>

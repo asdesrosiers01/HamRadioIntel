@@ -2,7 +2,7 @@
 import type { GeoJSONSource, ImageSource, LayerSpecification, Map as MlMap } from 'maplibre-gl';
 import { circle, distanceKm, bearingDeg, type LatLon } from '../../shared/geo.ts';
 import type { Grid } from '../../shared/types.ts';
-import { api, getState } from '../store.ts';
+import { api, getState, type LayerStatus } from '../store.ts';
 import { footprintKm, locate, track, type Sat } from '../sats.ts';
 import { gridImage, type RGBA } from './overlay.ts';
 
@@ -21,8 +21,18 @@ export const range = (p: LatLon) => Math.round(distanceKm(here(), p)).toLocaleSt
 
 export type Slot = 'raster' | 'fill' | 'line' | 'point';
 export const SLOTS: Slot[] = ['raster', 'fill', 'line', 'point'];
-/** update resolves to a feature count, or a short note to show beside the layer. */
-export type Handle = { update: () => Promise<number | string | void>; tick?: (t: number) => void; remove: () => void };
+/** Something is shown, but not everything could be read. */
+export type Partly = { missing: string };
+/** update resolves to a feature count, a short note to show beside the layer, or what is missing. */
+export type Handle = { update: () => Promise<number | string | Partly | void>; tick?: (t: number) => void; remove: () => void };
+export const statusOf = (r: number | string | Partly | void): LayerStatus =>
+  r === 0 ? { state: 'empty' } : typeof r === 'object' ? { state: 'partial', note: r.missing } : { state: 'ok', note: typeof r === 'number' ? r.toLocaleString() : (r ?? undefined) };
+/** With a source that could not be read, nothing found is an error and never "none now". */
+export function counted(count: number, problem: string): number | Partly {
+  if (!problem) return count;
+  if (!count) throw new Error(problem);
+  return { missing: problem };
+}
 /** Map layer ids that answer clicks. */
 export const clickable = new Set<string>();
 
@@ -52,7 +62,7 @@ const setData = (map: MlMap, id: string, data: any) => (map.getSource(id) as Geo
 const drop = (map: MlMap, id: string) => { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); };
 const opacity = (id: string) => getState().opacity[id] ?? 0.7;
 
-export function vector(specs: Spec[], load: (map: MlMap) => Promise<F[] | { features: any[] }>, source: Record<string, any> = {}) {
+export function vector(specs: Spec[], load: (map: MlMap) => Promise<F[] | { features: any[]; /** Why something can be missing. */ problem?: string }>, source: Record<string, any> = {}) {
   return (map: MlMap, id: string): Handle => {
     map.addSource(id, { type: 'geojson', data: fc([]), ...source } as any);
     const ids = specs.map((s, i) => {
@@ -67,7 +77,7 @@ export function vector(specs: Spec[], load: (map: MlMap) => Promise<F[] | { feat
         const r = await load(map);
         const features = Array.isArray(r) ? r : r.features;
         setData(map, id, fc(features));
-        return features.length;
+        return counted(features.length, Array.isArray(r) ? '' : r.problem ?? '');
       },
       remove: () => {
         for (const l of ids) { clickable.delete(l); if (map.getLayer(l)) map.removeLayer(l); }
@@ -81,20 +91,26 @@ export function raster(tiles: () => Promise<{ tiles: string[]; maxzoom: number; 
   return (map: MlMap, id: string): Handle => {
     let gone = false;
     let last = '';
+    let failed = false;
+    // The browser loads the images itself, so only the map knows that one failed. They are asked for again at the next update.
+    const onError = (e: any) => { if (e.sourceId === id) failed = true; };
+    map.on('error', onError);
     return {
       update: async () => {
         const t = await tiles();
-        if (gone || t.tiles[0] === last) return t.note;
+        if (gone || (t.tiles[0] === last && !failed)) return t.note;
+        failed = false;
         last = t.tiles[0];
         drop(map, id);
         map.addSource(id, { type: 'raster', tiles: t.tiles, tileSize: 256, maxzoom: t.maxzoom });
         map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': opacity(id) } }, 'slot-raster');
         return t.note;
       },
-      remove: () => { gone = true; drop(map, id); },
+      remove: () => { gone = true; map.off('error', onError); drop(map, id); },
     };
   };
 }
+export const IMAGE_FAILED = 'Some images could not be loaded, so an empty area does not mean that nothing is there.';
 
 export const gibs = (layer: string, ext = 'png') => raster(async () => {
   const l = (await api<Record<string, { time: string | null; matrix: string }>>('gibs'))[layer];

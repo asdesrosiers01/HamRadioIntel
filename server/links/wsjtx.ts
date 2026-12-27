@@ -67,7 +67,7 @@ export function parseWsjtx(b: Buffer): any {
   return null;
 }
 
-export type Decode = { time: number; snr: number; message: string; mhz: number | null; call: string | null; grid: string | null; lat: number | null; lon: number | null };
+export type Decode = { time: number; snr: number; message: string; mhz: number | null; /** As WSJT-X named it when this was decoded. */ mode?: string; call: string | null; grid: string | null; lat: number | null; lon: number | null };
 const recent: Decode[] = [];
 /** Decodes from the last 15 minutes, newest first, at most 300. */
 export const recentDecodes = (): Decode[] => recent.filter((d) => Date.now() - d.time < 15 * 60000);
@@ -76,6 +76,8 @@ export const recentDecodes = (): Decode[] => recent.filter((d) => Date.now() - d
 export const ownAddress = (a: string): boolean => a.startsWith('127.') || Object.values(networkInterfaces()).some((list) => list?.some((i) => i.address === a));
 
 const QUIET_MS = 60000;
+/** A program sends the contact it just logged, so one message with more than this is not that. */
+const MAX_RECORDS = 100;
 /** A multicast socket hears the whole network, so other computers are ignored unless otherComputers is true. */
 export function wsjtx(port: number, multicast?: string, otherComputers = false) {
   let stopped = false;
@@ -111,7 +113,7 @@ export function wsjtx(port: number, multicast?: string, otherComputers = false) 
         const w = m.message.trim().split(/\s+/);
         const grid = /^[A-R]{2}\d{2}$/.test(w.at(-1)) && w.at(-1) !== 'RR73' ? w.at(-1) : null;
         const at = fromGrid(grid);
-        const d: Decode = { time: Date.now(), snr: m.snr, message: m.message.trim(), mhz: equipment.wsjtx.mhz ?? null, call: at ? w.at(-2) ?? null : null, grid, lat: at?.lat ?? null, lon: at?.lon ?? null };
+        const d: Decode = { time: Date.now(), snr: m.snr, message: m.message.trim(), mhz: equipment.wsjtx.mhz ?? null, mode: equipment.wsjtx.mode, call: at ? w.at(-2) ?? null : null, grid, lat: at?.lat ?? null, lon: at?.lon ?? null };
         recent.unshift(d);
         recent.length = Math.min(recent.length, 300);
         push('decode', d);
@@ -120,13 +122,14 @@ export function wsjtx(port: number, multicast?: string, otherComputers = false) 
       // Both forms of a logged contact become one record, because the log merges them.
       if (m.type === 'logged') {
         const call = cleanCall(m.call);
-        if (call) void contacts.save({ call, time: m.time, band: bandName(m.mhz), mode: cleanMode(m.mode), ...(m.mhz > 0 ? { mhz: m.mhz } : {}), grid: cleanGrid(m.grid) });
+        if (call) contacts.saveSoon([{ call, time: m.time, band: bandName(m.mhz), mode: cleanMode(m.mode), ...(m.mhz > 0 ? { mhz: m.mhz } : {}), grid: cleanGrid(m.grid) }]);
         else contacts.ignore();
       }
       if (m.type === 'adif') try {
         const { list, refused } = fromAdif(m.adif);
         contacts.ignore(refused);
-        for (const q of list) void contacts.save(q);
+        contacts.saveSoon(list.slice(0, MAX_RECORDS));
+        if (list.length > MAX_RECORDS) contacts.report(list.length - MAX_RECORDS + ' contacts in one message were not saved. To add many contacts, import the log file under Setup.');
       } catch { contacts.ignore(); }
     });
     s.bind(port, multicast ? undefined : '127.0.0.1', () => {

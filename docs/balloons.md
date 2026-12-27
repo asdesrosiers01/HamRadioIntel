@@ -36,7 +36,7 @@ Your exact location stays on your computer. Distances are worked out there. Noth
 
 - Coverage depends on volunteer receivers. An empty list does not mean an empty sky.
 - SondeHub announces a balloon when it is new. One that starts outside your distance and drifts in later can be missed.
-- After you restart the program within 30 minutes, balloons already in flight can be missing from the list.
+- The list of balloons already in flight is asked for at the start and after a break of 20 minutes or more, at most once in 30 minutes. Until it comes, the page and **Now** say that balloons can be missing.
 - A balloon leaves the list 60 minutes after it was last heard. Tracks are kept only while the program runs.
 - "Landed" is worked out from height and speed, or taken from SondeHub. It can be wrong.
 - Do not use this for aviation or safety. Ask before you enter private land to look for a balloon.

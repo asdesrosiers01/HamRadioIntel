@@ -10,7 +10,7 @@ import { pathNow } from '../../propagation.ts';
 import { bandOf } from '../../../shared/bands.ts';
 import { toGrid } from '../../../shared/geo.ts';
 import { planTune, type Licence, type TunePlan, type TuneRequest } from '../../../shared/privileges.ts';
-import { findingsOf, findNeeds, NO_LOG, OUTSIDE, readLog, senderOf, statesOfPark, type LogSummary, type NeededItem, type NeededReply, type Sighting } from '../../../shared/needed.ts';
+import { findingsOf, findNeeds, NO_LOG, OUTSIDE, readLog, senderOf, statesOfPark, type LogSummary, type NeededItem, type NeededReply, type Sighting, unread } from '../../../shared/needed.ts';
 import type { Settings } from '../../../shared/features/dxneeded.ts';
 import type { Verdict } from '../../../shared/notices.ts';
 import { openFor } from './open.ts';
@@ -32,11 +32,14 @@ type Privileges = { licence?: Licence; extraMarginHz?: number };
 /** Without a licence class nothing is said, and nothing is held back. */
 export const licenceNote = (i: Pick<NeededItem, 'mhz' | 'mode' | 'info'>, p: Privileges, plan: (t: TuneRequest) => TunePlan = planTune): string => {
   if (!p.licence || p.licence === 'none') return '';
-  return plan({ mhz: i.mhz, mode: i.mode || undefined, info: i.info, licence: p.licence, extraMarginHz: p.extraMarginHz ?? 0 }).ok ? '' : OUTSIDE;
+  const t = { mhz: i.mhz, licence: p.licence, extraMarginHz: p.extraMarginHz ?? 0 };
+  const r = plan({ ...t, mode: i.mode || undefined, info: i.info });
+  // An unknown mode is no fault of the licence, so it is outside only if no mode would fit.
+  return r.ok || (r.modeUnknown && ['CW', 'SSB', 'DATA'].some((mode) => plan({ ...t, mode }).ok)) ? '' : OUTSIDE;
 };
 
 type Rows<T extends (...a: any[]) => Promise<any[]>> = Awaited<ReturnType<T>>;
-export function sightings(rows: { dx: Rows<typeof dx>; pota: Rows<typeof pota>; psk: Rows<typeof psk>; decodes: ReturnType<typeof recentDecodes> }, ref: Reference, rig: { mhz?: number; mode?: string } = {}): Sighting[] {
+export function sightings(rows: { dx: Rows<typeof dx>; pota: Rows<typeof pota>; psk: Rows<typeof psk>; decodes: ReturnType<typeof recentDecodes> }, ref: Reference): Sighting[] {
   const out: Sighting[] = [];
   const middle = (call: string) => { const c = ref.entityOf(call); const at = c && ref.centre(c.dxcc); return { lat: at?.lat ?? null, lon: at?.lon ?? null, centre: true }; };
   for (const s of rows.dx) out.push({ call: s.call, mhz: s.khz / 1000, band: s.band, mode: '', info: s.info, time: s.time, source: 'DX Summit', lat: s.lat, lon: s.lon, centre: true, dxcc: ref.byName(s.country) });
@@ -56,8 +59,7 @@ export function sightings(rows: { dx: Rows<typeof dx>; pota: Rows<typeof pota>; 
     const call = d.call ?? senderOf(d.message);
     if (!call || !d.mhz) continue;
     const at = d.lat !== null && d.lon !== null ? { lat: d.lat, lon: d.lon } : middle(call);
-    // The mode is only known while the radio is still where it was.
-    out.push({ call, mhz: d.mhz, band: bandOf(d.mhz)?.id ?? '', mode: rig.mhz === d.mhz ? rig.mode ?? '' : '', info: '', time: d.time, source: 'WSJT-X', ...at, ...(d.grid ? { grid: d.grid, gridGrade: 'reported' as const } : {}) });
+    out.push({ call, mhz: d.mhz, band: bandOf(d.mhz)?.id ?? '', mode: d.mode ?? '', info: '', time: d.time, source: 'WSJT-X', ...at, ...(d.grid ? { grid: d.grid, gridGrade: 'reported' as const } : {}) });
   }
   return out;
 }
@@ -87,7 +89,7 @@ async function compute(now: number): Promise<Result> {
   const failed = !sources.some((x) => x.ok && x.name !== 'WSPR.live');
 
   const st = station();
-  const found = findNeeds({ sightings: sightings({ dx: dxRows, pota: potaRows, psk: pskRows, decodes }, ref, w), log, basis: s.basis, self: st.callsign, now, maxAgeMs: Math.max(LIST_MS, s.maxSpotMinutes * MIN), ref });
+  const found = findNeeds({ sightings: sightings({ dx: dxRows, pota: potaRows, psk: pskRows, decodes }, ref), log, basis: s.basis, self: st.callsign, now, maxAgeMs: Math.max(LIST_MS, s.maxSpotMinutes * MIN), ref });
   const items: NeededItem[] = [];
   const reports = [...pskRows, ...wsprRows];
   for (const [n, i] of found.slice(0, MOST).entries()) {
@@ -127,7 +129,10 @@ export const feature: ServerFeature = {
       const r = await needed(now);
       if (!r.ready) return { state: 'off', reason: r.reason };
       if (r.failed) return { state: 'unknown', reason: r.reason };
-      return { state: 'ok', findings: findingsOf(r.items, s, now) };
+      const findings = findingsOf(r.items, s, now);
+      // Nothing found counts only if every service could be read.
+      const why = unread(r.sources);
+      return !findings.length && why ? { state: 'unknown', reason: why } : { state: 'ok', findings };
     },
   }],
 };

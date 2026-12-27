@@ -84,7 +84,9 @@ const shapes = vector([
   { slot: 'point', type: 'symbol', filter: isPoint, minzoom: 7, layout: label(['get', 'n'], 11, { 'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-optional': true }), paint: { ...halo(), 'text-opacity': ['get', 'o'] } },
 ], async () => {
   const s = getState().settings.aprs as Settings;
-  return draw(await api<AprsReply>('aprs'), s.fadeMinutes);
+  const r = await api<AprsReply>('aprs');
+  const off = !s.isOn && !s.kissOn;
+  return { features: draw(r, s.fadeMinutes), problem: r.down?.length && !off ? r.down.join(' and ') + (r.down.length > 1 ? ' are' : ' is') + ' not connected. See Radios.' : '' };
 });
 
 export const feature: ClientFeature = {

@@ -5,7 +5,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { tuneCheck } from '../features/privileges/TuneButton.tsx';
 import { getState, onLive, setState, subscribe, tuneRig, type LayerStatus, type State } from '../store.ts';
 import { setMap } from './current.ts';
-import { SLOTS, clickable } from './kit.ts';
+import { IMAGE_FAILED, SLOTS, clickable, statusOf } from './kit.ts';
 import { LAYERS, type LayerDef } from './layers.ts';
 
 setWorkerUrl(workerUrl);
@@ -47,10 +47,10 @@ class Manager {
     const run = async () => {
       const mine = ++seq;
       const current = () => mine === seq && this.live.get(def.id)?.handle === handle;
-      if (!['ok', 'empty'].includes(getState().status[def.id]?.state)) this.status(def.id, { state: 'loading' });
+      if (!['ok', 'empty', 'partial'].includes(getState().status[def.id]?.state)) this.status(def.id, { state: 'loading' });
       try {
         const r = await handle.update();
-        if (current()) this.status(def.id, r === 0 ? { state: 'empty' } : { state: 'ok', note: typeof r === 'number' ? r.toLocaleString() : (r ?? undefined) });
+        if (current()) this.status(def.id, statusOf(r));
       } catch (e: any) { if (current()) this.status(def.id, { state: 'error', note: e.message }); }
     };
     const timers: number[] = [];
@@ -62,6 +62,10 @@ class Manager {
     const ends = def.events?.length ? [...def.events, 'open'].map((e) => onLive(e, later)) : [];
     this.live.set(def.id, { def, handle, timers, run, deafen: () => { ends.forEach((end) => end()); clearTimeout(due); } });
     run();
+  }
+  /** An image of a layer failed to load. */
+  imageFailed(id: string) {
+    if (this.live.has(id) && getState().status[id]?.state !== 'error') this.status(id, { state: 'partial', note: IMAGE_FAILED });
   }
   drop(id: string) {
     const l = this.live.get(id);
@@ -140,6 +144,9 @@ export function MapView() {
     };
     map.on('load', () => { map.addImage('plane', planeIcon(), { sdf: true }); apply(); off = subscribe(apply); });
     map.on('moveend', () => { for (const l of mgr.live.values()) if (l.def.onMove) l.run(); });
+    map.on('error', (e: any) => {
+      if (e.sourceId && map.getSource(e.sourceId)?.type === 'raster') mgr.imageFailed(e.sourceId); else console.error(e.error);
+    });
     const hits = (area: any) => { const layers = [...clickable].filter((l) => map.getLayer(l)); return layers.length ? map.queryRenderedFeatures(area, { layers }) : []; };
     map.on('click', (e) => {
       const { x, y } = e.point;

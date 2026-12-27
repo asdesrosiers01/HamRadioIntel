@@ -187,6 +187,21 @@ test('objects: the sender is heard, a killed one goes, and a late copy does not 
   r = s.report(3000);
   assert.deepEqual([r.objects.length, r.counts], [0, { parsed: 2, ignored: 0 }]);
 });
+test('another sender on the Internet cannot remove or move an object that the receiver heard', () => {
+  const s = makeStore();
+  const sky = (mark: string, at = '4100.00N/09800.00W') => ';SKY1     ' + mark + '092345z' + at + 'O';
+  s.add(radio('Q2AAA', [], sky('*')), 'radio', 1000);
+  s.add(line('Q9BAD>APRS,qAC,T2TEST:' + sky('_')), 'internet', 2000);
+  s.add(line('Q9BAD>APRS,qAC,T2TEST:' + sky('*', '1000.00N/01000.00W')), 'internet', 3000);
+  const [o] = s.report(3000).objects;
+  assert.deepEqual([o.from, o.lat, o.heard, s.balloons(3000).length], ['Q2AAA', 41, 'direct', 1]);
+  s.add(line('Q2AAA>APRS,qAC,T2TEST:' + sky('_')), 'internet', 4000);
+  assert.equal(s.report(4000).objects.length, 0, 'its own sender can end it');
+  // Known only from the Internet, or no longer heard: the newest sender counts, as usual in APRS.
+  s.add(line('Q2AAA>APRS:' + sky('*')), 'internet', 100000);
+  s.add(line('Q3AAA>APRS:' + sky('*')), 'internet', 200000);
+  assert.equal(s.report(200000).objects[0].from, 'Q3AAA');
+});
 test('packets marked !x! are not kept, also when relayed; messages only when asked for', () => {
   let show = false;
   const s = createStore(() => ({ ...defaultsOf(section), showMessages: show }) as any, () => 'Q1TEST');
@@ -318,6 +333,7 @@ test('a refused login shows the reason and does not try again', async () => {
   const s = await start({ settings: { aprs: { isOn: true, server: '127.0.0.1', isPort: is.port } } });
   await until('blocked', async () => (await state(s, 'APRS Internet'))?.state === 'blocked');
   assert.match((await state(s, 'APRS Internet')).detail, /refused the login: Login by user not allowed/);
+  assert.deepEqual((await s.get<AprsReply>('aprs')).down, ['APRS Internet']);
 });
 test('an example callsign makes no connection, and neither do links that are off', async () => {
   const is = await fake(() => {});
@@ -336,9 +352,23 @@ test('text from the air stays text on the map and in the panel', async () => {
   const load = <T,>(p: string) => vite.ssrLoadModule(p) as Promise<T>;
   // The map code first, as in the page: it loads the features itself.
   await load('/src/map/layers.ts');
-  const { draw } = await load<typeof import('../src/features/aprs/index.ts')>('/src/features/aprs/index.ts');
+  const { draw, feature } = await load<typeof import('../src/features/aprs/index.ts')>('/src/features/aprs/index.ts');
   const { AprsLists } = await load<typeof import('../src/features/aprs/AprsPanel.tsx')>('/src/features/aprs/AprsPanel.tsx');
   (await load<typeof import('../src/store.ts')>('/src/store.ts')).setState({ station: { lat: 41, lon: -98 } as any });
+  // A link that is down is not "none now".
+  const realFetch = globalThis.fetch;
+  Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => {}, set: () => true }) }) }, Path2D: class {} });
+  const map: any = { hasImage: () => true, addSource() {}, addLayer() {}, getSource: () => ({ setData() {} }), getLayer: () => false };
+  const store = await load<typeof import('../src/store.ts')>('/src/store.ts');
+  store.setState({ settings: { aprs: { isOn: true, kissOn: false, fadeMinutes: 80 } } as any });
+  let reply: object = { stations: [], objects: [], down: ['APRS Internet'] };
+  globalThis.fetch = async () => new Response(JSON.stringify(reply));
+  try {
+    const h = feature.layers![0].make(map, 'aprs');
+    await assert.rejects(h.update(), /APRS Internet is not connected/);
+    reply = { stations: [], objects: [], down: [] };
+    assert.equal(await h.update(), 0);
+  } finally { globalThis.fetch = realFetch; }
   const bad = '<img src=x onerror=alert(1)>';
   const s = makeStore({ showMessages: true });
   const now = Date.now();

@@ -151,7 +151,7 @@ export function createRunner(o: RunnerOptions) {
       const now = clock();
       return {
         on: s.on, quiet: isQuiet(s, now), mutes: Object.fromEntries(Object.entries(state.mutes).filter(([, until]) => until > now)),
-        active: state.active.filter((n) => !n.dismissed), dismissed: state.active.filter((n) => n.dismissed && n.level !== 'list').length, history: state.history.slice(0, 100), rules: o.rules.map((r) => (s.on ? ruleStatus(state, r.kind, r.name) : { kind: r.kind, name: r.name, state: 'off', checkedAt: null, okAt: null, reason: 'All alerts are turned off' })),
+        active: state.active.filter((n) => !n.dismissed), dismissed: state.active.filter((n) => n.dismissed && n.level !== 'list').length, history: state.history.slice(0, 100), rules: o.rules.map((r) => ({ ...(r.local ? { local: true as const } : {}), ...(s.on ? ruleStatus(state, r.kind, r.name) : { kind: r.kind, name: r.name, state: 'off', checkedAt: null, okAt: null, reason: 'All alerts are turned off' }) })),
       };
     },
     /** false if there is no such alert. */

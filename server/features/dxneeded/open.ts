@@ -21,7 +21,7 @@ const ago = (t: number, now: number) => { const m = Math.max(0, Math.round((now 
 
 export async function openFor(i: Pick<NeededItem, 'call' | 'band' | 'mhz' | 'mode' | 'lat' | 'lon'>, o: OpenInput): Promise<Open> {
   const age = (t: number, most: number) => o.now - t <= most && t - o.now < 5 * 60000;
-  const heard = o.decodes.filter((d) => age(d.time, HEARD_MS) && (d.call ?? senderOf(d.message))?.toUpperCase() === i.call && (d.mhz === null || bandOf(d.mhz)?.id === i.band)).map((d) => d.time);
+  const heard = o.decodes.filter((d) => age(d.time, HEARD_MS) && (d.call ?? senderOf(d.message))?.toUpperCase() === i.call && d.mhz !== null && bandOf(d.mhz)?.id === i.band).map((d) => d.time);
   if (heard.length) return { state: 'here', text: 'Open: heard here ' + ago(Math.max(...heard), o.now) };
   if (i.lat === null || i.lon === null) return { state: 'unknown', text: 'Not known: no position for this station' };
   const target = { lat: i.lat, lon: i.lon };

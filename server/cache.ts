@@ -168,6 +168,8 @@ export async function freshJson<T = any>(url: string, o: FetchOptions): Promise<
   const e = await cached(url, { ...o, check: (b) => { parseJson(b); o.check?.(b); } });
   return { data: parseJson<T>(e.body), at: e.at, stale: e.stale };
 }
+/** For check: the reply must be a list of objects. Valid JSON in another form must not replace good data. */
+export const isList = (body: string) => { const v = parseJson(body); if (!Array.isArray(v) || !v.every((x) => x && typeof x === 'object')) throw new Error('The reply was not in the expected form'); };
 export const json = async <T = any>(url: string, o: FetchOptions): Promise<T> => (await freshJson<T>(url, o)).data;
 export const text = async (url: string, o: FetchOptions) => (await cached(url, o)).body;
 
@@ -196,7 +198,9 @@ export async function pruneCache(maxBytes = 500 * 1024 * 1024, maxDays = 120): P
 const derived = new Map<string, { at: number; value: Promise<unknown> }>();
 export function memo<T>(key: string, ttl: number, make: () => Promise<T>): Promise<T> {
   const hit = derived.get(key);
-  if (hit && Date.now() - hit.at < ttl * 1000) return hit.value as Promise<T>;
+  const age = hit ? Date.now() - hit.at : -1;
+  // Below zero, the clock was set back and the true age is not known.
+  if (hit && age >= 0 && age < ttl * 1000) return hit.value as Promise<T>;
   const value = make();
   const mine = { at: Date.now(), value };
   derived.set(key, mine);

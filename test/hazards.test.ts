@@ -62,6 +62,9 @@ test('a blank image has no lightning; anything that is not a whole, clear image 
   assert.equal(nearest(readImage(good, box.size), box, { lat: 40, lon: -100 }), null);
   const b64 = (b: string | Buffer) => Buffer.from(b).toString('base64');
   const bytes = Buffer.from(good, 'base64');
+  const woven = Buffer.from(bytes);
+  woven[28] = 1;
+  assert.throws(() => readImage(b64(woven), box.size), /form that is not used/, 'interlaced: refused before it is unpacked');
   const solid = new PNG({ width: box.size, height: box.size });
   solid.data.fill(255);
   for (const [name, bad] of Object.entries({
@@ -239,6 +242,52 @@ test('heat spots: old rows are dropped, short times are read, and a changed file
   await good.send('settings/hazards', 'PUT', { heatHours: 48 });
   assert.equal((await good.get('hazards/heat')).spots.length, 2, 'the setting works at once');
   await assert.rejects(bad.get('hazards/heat'), /502 .*new form/);
+});
+test('on the map, a source that failed is not an empty sky', async () => {
+  const { createServer } = await import('vite');
+  Object.assign(globalThis, { innerWidth: 1200, localStorage: { getItem: () => null, setItem() {} } });
+  const vite = await createServer({ server: { middlewareMode: true, watch: null, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
+  const realFetch = globalThis.fetch;
+  try {
+    await vite.ssrLoadModule('/src/map/layers.ts');
+    const { feature } = await vite.ssrLoadModule('/src/features/hazards/index.ts') as typeof import('../src/features/hazards/index.ts');
+    const { statusOf } = await vite.ssrLoadModule('/src/map/kit.ts') as typeof import('../src/map/kit.ts');
+    (await vite.ssrLoadModule('/src/store.ts')).setState({ station: STATION, settings: { hazards: { maxFrameMinutes: 45 } } });
+    let reply: object = {};
+    globalThis.fetch = async () => new Response(JSON.stringify(reply));
+    const sources = new Map<string, any>();
+    const heard = new Set<(e: any) => void>();
+    let added = 0;
+    const map: any = { addSource: (id: string, s: any) => { added++; sources.set(id, { ...s, setData() {} }); }, getSource: (id: string) => sources.get(id), removeSource: (id: string) => sources.delete(id), addLayer() {}, getLayer: () => false, removeLayer() {},
+      on: (_: string, f: any) => heard.add(f), off: (_: string, f: any) => heard.delete(f) };
+    const make = (id: string) => feature.layers!.find((l) => l.id === id)!.make(map, id);
+
+    const l = make('lightning');
+    reply = { state: 'ok', reason: '', time: Date.now() - 20 * MIN };
+    assert.match(String(await l.update()), /^Strikes /);
+    await l.update();
+    assert.equal(added, 1, 'the same image is not loaded twice');
+    for (const f of heard) f({ sourceId: 'other' });
+    await l.update();
+    assert.equal(added, 1);
+    for (const f of heard) f({ sourceId: 'lightning' });
+    await l.update();
+    assert.equal(added, 2, 'after a failed image it is asked for again');
+    reply = { ...reply, state: 'unknown', reason: 'the server did not send an image' };
+    await assert.rejects(l.update(), /did not send an image/);
+    assert.equal(sources.has('lightning'), false);
+    l.remove();
+    assert.equal(heard.size, 0);
+
+    const hms = make('hms');
+    reply = { features: [], day: '2026-06-01', stale: true };
+    await assert.rejects(hms.update(), /newest smoke map could not be read/);
+    reply = { features: [], day: '2026-06-01', stale: false };
+    assert.equal(statusOf(await hms.update()).state, 'empty');
+    const heat = make('hotspots');
+    reply = { spots: [{ lat: 40, lon: -100, time: Date.now(), confidence: '', mw: null, daylight: true }], newest: Date.now(), stale: true };
+    assert.equal(statusOf(await heat.update()).state, 'partial');
+  } finally { globalThis.fetch = realFetch; await vite.close(); }
 });
 test('sources that do not allow this use are never asked', async () => {
   const s = await start({ settings: only });

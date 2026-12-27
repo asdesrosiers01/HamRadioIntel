@@ -33,7 +33,7 @@ These distances are choices of this program, not FCC numbers. You can add to the
 3. A usual FT8 or FT4 frequency: data.
 4. Below 30 MHz: SSB in your voice segment, otherwise CW.
 
-After step 1 the button says "guessed". A digital spot up to 3 kHz above a usual FT8 or FT4 frequency is tuned to that frequency. With no mode named, it does not guess on 60 m, at 10.130-10.150 MHz outside the usual digital frequencies, or above 30 MHz.
+After step 1 the button says "guessed". An FT8 spot up to 3 kHz above a usual FT8 frequency is tuned to that frequency, and an FT4 spot likewise. A spot that only says data goes to the nearer of the two. Other named modes, such as JS8 or PSK31, stay where they are. With no mode named, it does not guess on 60 m, at 10.130-10.150 MHz outside the usual digital frequencies, or above 30 MHz.
 
 ## What it does not check
 

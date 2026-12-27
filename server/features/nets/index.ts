@@ -68,7 +68,7 @@ export const reminders = (nets: readonly Net[], leadMinutes: number, now: number
     why: 'You asked to be reminded of this net.', source: 'Your net list', observedAt: now, expiresAt: s.end, mhz: n.mhz, mode: n.mode, url: n.link,
   })));
 const netRule: Rule = {
-  kind: 'net', name: KINDS.net.name, everySec: 60,
+  kind: 'net', name: KINDS.net.name, everySec: 60, local: true,
   on: () => section<Settings>('nets').reminders,
   // Long enough that changing the lead time back and forth does not remind twice.
   clearMinutes: () => 5,

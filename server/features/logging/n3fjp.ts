@@ -40,8 +40,10 @@ export function n3fjpMessages(message: (body: string) => void, overflow: () => v
     let done = 0;
     for (let end = buf.indexOf('</CMD>', from); end >= 0; end = buf.indexOf('</CMD>', from)) {
       // The last start before the end: an earlier one was cut short.
-      const start = buf.lastIndexOf('<CMD>', end);
-      if (start >= done) message(buf.slice(start + 5, end));
+      // Only the part since the last message is searched, or many ends in a row would take minutes.
+      const part = buf.slice(done, end);
+      const start = part.lastIndexOf('<CMD>');
+      if (start >= 0) message(part.slice(start + 5));
       done = from = end + 6;
     }
     buf = buf.slice(done);

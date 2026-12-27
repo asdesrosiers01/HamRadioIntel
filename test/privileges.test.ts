@@ -123,7 +123,9 @@ test('choosing the mode', () => {
   const p = (mhz: number, mode?: string, info?: string, l: Licence = 'extra') => { const r = plan(mhz, mode, l, { info }); return r.ok ? [r.hz, r.rigMode, r.modeGuessed] : r.reason; };
   assert.deepEqual(p(14.0755), [14_074_000, 'PKTUSB', true]);
   assert.deepEqual(p(14.0755, 'ft8'), [14_074_000, 'PKTUSB', false]);
-  assert.deepEqual(p(3.5755, 'FT8'), [3_575_000, 'PKTUSB', false], 'the nearest dial below');
+  // FT8 and FT4 dials are 2 kHz apart on 80 m, so the name of the mode decides.
+  assert.deepEqual([p(3.5755, 'FT8'), p(3.5751, undefined, 'FT8 -10'), p(3.5755, 'FT4'), p(3.5755, 'DATA')], [[3_573_000, 'PKTUSB', false], [3_573_000, 'PKTUSB', true], [3_575_000, 'PKTUSB', false], [3_575_000, 'PKTUSB', false]]);
+  assert.deepEqual([p(3.578, 'JS8'), p(10.1387, 'WSPR'), p(21.1425, 'PSK31')].map((x) => x[0]), [3_578_000, 10_138_700, 21_142_500], 'other modes stay where they are');
   assert.deepEqual(p(7.0505, 'FT4'), [7_047_500, 'PKTUSB', false]);
   assert.deepEqual(p(14.0755, 'CW'), [14_075_500, 'CW', false]);
   assert.deepEqual(p(14.25, undefined, 'CW 599'), [14_250_000, 'CW', true]);

@@ -29,6 +29,13 @@ export type NeededReply = {
 };
 export const NO_LOG = 'Import your log to see what you need.';
 export const OUTSIDE = 'Outside your segment; it may listen elsewhere';
+/** The services that list stations on the air. WSJT-X hears only one band, so it cannot stand in for them. */
+const SPOT_SOURCES = ['DX Summit cluster', 'Parks on the Air', 'PSK Reporter'];
+/** Why a list without a needed station does not mean that there is none, or ''. */
+export const unread = (sources: NeededReply['sources']): string => {
+  const names = sources.filter((s) => !s.ok && SPOT_SOURCES.includes(s.name)).map((s) => s.name);
+  return names.length ? names.join(', ') + ' could not be read' : '';
+};
 
 /** Countries whose contacts count for US states. */
 const US = [291, 6, 110];
@@ -41,9 +48,15 @@ export const grid4 = (g: unknown): string | null => { const s = String(g ?? '').
 type Contact = { call: string; country: string; dxcc: number | null; state: string; grid: string; vucc: string[]; confirmed: string[] };
 type Got = { confirmed: boolean; /** Confirmations that do not count for awards. */ other: string[] };
 export type LogSummary = { contacts: number; estimated: number; country: Map<number, Got>; state: Map<string, Got>; grid: Map<string, Got>; stateOf: Map<string, string> };
+/** The state of a grid that lies in one state only, or null. */
+function stateOfGrid(grid: string, ref: StateRef): string | null {
+  const list = ref.grids[grid4(grid) ?? ''] ?? [];
+  const found = list.length > 1 ? statesOfGrid(grid, ref) : list;
+  return found.length === 1 ? found[0] : null;
+}
 export type Lookup = { entityOf(call: string): Country | null; /** Country number of a name, if it is clear. */ byName(name: string): number | null };
 
-export function readLog(contacts: readonly Contact[], credits: readonly { dxcc: number }[], ref: Lookup): LogSummary {
+export function readLog(contacts: readonly Contact[], credits: readonly { dxcc: number }[], ref: Lookup & StateRef): LogSummary {
   const out: LogSummary = { contacts: contacts.length, estimated: 0, country: new Map(), state: new Map(), grid: new Map(), stateOf: new Map() };
   const add = <K,>(m: Map<K, Got>, k: K, c: readonly string[]) => {
     const g = m.get(k) ?? { confirmed: false, other: [] };
@@ -51,14 +64,18 @@ export function readLog(contacts: readonly Contact[], credits: readonly { dxcc: 
     for (const x of c) if ((x === 'eqsl' || x === 'qrz') && !g.other.includes(x)) g.other.push(x);
     m.set(k, g);
   };
+  const byGrid = new Set<string>();
   for (const q of contacts) {
     const dxcc = q.dxcc ?? ref.entityOf(q.call)?.dxcc ?? ref.byName(q.country);
     if (!q.dxcc && dxcc) out.estimated++;
     if (dxcc) add(out.country, dxcc, q.confirmed);
     const state = dxcc && US.includes(dxcc) ? stateId(q.state) ?? (dxcc === 6 ? 'AK' : dxcc === 110 ? 'HI' : null) : null;
     if (state) { add(out.state, state, q.confirmed); if (!out.stateOf.has(q.call)) out.stateOf.set(q.call, state); }
+    // WSJT-X and N1MM give no state. A state worked out from the grid counts as worked, but never as confirmed.
+    else if (dxcc && US.includes(dxcc) && !q.state.trim() && q.grid) byGrid.add(q.grid.trim().toUpperCase());
     for (const g of new Set([q.grid, ...q.vucc].map(grid4))) if (g) add(out.grid, g, q.confirmed);
   }
+  for (const g of byGrid) { const s = stateOfGrid(g, ref); if (s && !out.state.has(s)) add(out.state, s, []); }
   // A credit names a country only, so it says nothing about a state or grid.
   for (const c of credits) if (c.dxcc) add(out.country, c.dxcc, ['credit']);
   return out;
@@ -94,6 +111,16 @@ export function statesOfGrid(grid: string, ref: StateRef): string[] {
 }
 /** States from a park location such as US-ME or US-NH,US-VT. */
 export const statesOfPark = (where: string): string[] => [...new Set(where.split(',').flatMap((x) => { const s = /^\s*US-([A-Z]{2})\s*$/i.exec(x); return (s && stateId(s[1])) || []; }))];
+
+/** Countries that share grid squares with a US state: Canada, Mexico, Kure and Midway. */
+const NEXT_TO_US = [1, 50, 138, 174];
+/** Does this grid contradict the country of the call? Only the grids of US states are known here, so only those can tell. */
+export function gridElsewhere(dxcc: number, grid: string, ref: StateRef): boolean {
+  const states = ref.grids[grid4(grid) ?? ''];
+  if (!grid4(grid)) return false;
+  if (!states?.length) return US.includes(dxcc);
+  return !NEXT_TO_US.includes(dxcc) && !states.some((s) => (s === 'AK' ? 6 : s === 'HI' ? 110 : 291) === dxcc);
+}
 
 // --- Stations on the air ----------------------------------------------------------------------------
 export type Sighting = {
@@ -149,12 +176,14 @@ export function findNeeds(o: NeedsInput): Omit<NeededItem, 'open' | 'licence'>[]
     const needs: Need[] = [];
     const entity = o.ref.entityOf(call);
     const doubt = !!entity && list.some((s) => s.dxcc && s.dxcc !== entity.dxcc);
+    const portable = isPortable(call);
+    // PSK Reporter can give the home location, which says nothing about a portable call.
+    const off = entity && list.find((s) => s.grid && (s.gridGrade === 'reported' || ((s.gridGrade ?? 'likely') === 'likely' && !portable)) && gridElsewhere(entity.dxcc, s.grid, o.ref));
     if (entity && wanted(o.log.country.get(entity.dxcc))) {
       const got = o.log.country.get(entity.dxcc);
-      needs.push({ kind: 'country', value: entity.name, grade: doubt ? 'uncertain' : 'likely', worked: !!got,
-        why: (entity.how === 'exact' ? 'From the list of special callsigns' : 'From the callsign prefix') + '; ' + tail(got) + (doubt ? '. Country uncertain: another source disagrees' : '') });
+      needs.push({ kind: 'country', value: entity.name, grade: doubt || off ? 'uncertain' : 'likely', worked: !!got,
+        why: (entity.how === 'exact' ? 'From the list of special callsigns' : 'From the callsign prefix') + '; ' + tail(got) + (doubt ? '. Country uncertain: another source disagrees' : off ? '. Country uncertain: the station reports grid ' + off.grid + ', which is elsewhere' : '') });
     }
-    const portable = isPortable(call);
     const lower = (g: 'reported' | 'likely' | 'possible') => (portable && g !== 'reported' ? 'possible' : g);
 
     let state: { list: string[]; grade: Grade; from: string } | null = null;

@@ -101,8 +101,8 @@ function Layers() {
     {GROUPS.map((g) => { const ls = match.filter((l) => l.group === g); return ls.length ? <section key={g}><h2>{g}</h2>{ls.map((l) => {
       const s = status[l.id];
       return <div className="layer" key={l.id}><label title={l.about}><input type="checkbox" checked={!!on[l.id]} onChange={(e) => setState({ layers: { ...on, [l.id]: e.target.checked } })} /><span>{l.name}</span>
-        {s?.state === 'loading' ? <small>Loading</small> : s?.state === 'empty' ? <small>None now</small> : s?.state === 'error' ? <small className="err">Unavailable</small> : s?.note && s.note.length < 9 ? <small>{s.note}</small> : null}</label>
-        {on[l.id] ? <div className="about">{s?.state === 'error' ? <p className="err">{s.note}</p> : null}<p>{l.about}</p>{s?.note && s.state === 'ok' && s.note.length >= 9 ? <p>{s.note}</p> : null}{l.credit ? <p>Source: {l.credit}</p> : null}
+        {s?.state === 'loading' ? <small>Loading</small> : s?.state === 'empty' ? <small>None now</small> : s?.state === 'error' ? <small className="err">Unavailable</small> : s?.state === 'partial' ? <small className="err">Incomplete</small> : s?.note && s.note.length < 9 ? <small>{s.note}</small> : null}</label>
+        {on[l.id] ? <div className="about">{s?.state === 'error' || s?.state === 'partial' ? <p className="err">{s.note}</p> : null}<p>{l.about}</p>{s?.note && s.state === 'ok' && s.note.length >= 9 ? <p>{s.note}</p> : null}{l.credit ? <p>Source: {l.credit}</p> : null}
           {getMap()?.getLayer(l.id) && l.id !== 'night' ? <label className="slider">Opacity<input type="range" min="0.1" max="1" step="0.05" value={opacity[l.id] ?? 0.7} onChange={(e) => setState({ opacity: { ...opacity, [l.id]: Number(e.target.value) } })} /></label> : null}</div> : null}</div>;
     })}</section> : null; })}
   </aside>;

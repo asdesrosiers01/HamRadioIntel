@@ -29,7 +29,8 @@ export const feature: ClientFeature = {
       legend: [{ color: '#ffffcc', label: 'Few strikes' }, { color: '#ffa400', label: 'More' }, { color: '#bc0025', label: 'Many' }],
       make: current(async () => {
         const r = await api<LightningReply>('hazards/lightning');
-        if (r.time === null) throw new Error(r.reason);
+        // The time alone does not show that the images can be had: the check near the station may just have failed.
+        if (r.time === null || r.state === 'unknown') throw new Error(r.reason);
         const old = (Date.now() - r.time) / 60000;
         if (old > (getState().settings.hazards as Settings).maxFrameMinutes) throw new Error('The newest image is ' + Math.round(old) + ' minutes old');
         return { tiles: [LIGHTNING + new Date(r.time).toISOString()], maxzoom: 9, note: 'Strikes ' + utc(r.time - 15 * 60000) + '-' + utc(r.time) + ' UTC' };
@@ -41,13 +42,19 @@ export const feature: ClientFeature = {
       }) },
     { id: 'hms', name: 'Smoke seen by satellite', group: 'Weather and air', every: 3600, credit: 'NOAA/NESDIS HMS', about: 'Smoke seen from above by satellite. It does not show air quality at the ground.',
       legend: Object.entries(GREYS).map(([label, color]) => ({ color, label })),
-      make: vector([{ slot: 'fill', type: 'fill', click: true, paint: { 'fill-color': ['match', ['get', 'k'], 'Heavy', GREYS.Heavy, 'Medium', GREYS.Medium, GREYS.Light], 'fill-opacity': 0.45 } }], async () =>
-        (await api<HmsReply>('hazards/hms')).features.map((f) => {
+      make: vector([{ slot: 'fill', type: 'fill', click: true, paint: { 'fill-color': ['match', ['get', 'k'], 'Heavy', GREYS.Heavy, 'Medium', GREYS.Medium, GREYS.Light], 'fill-opacity': 0.45 } }], async () => {
+        const r = await api<HmsReply>('hazards/hms');
+        const problem = r.stale ? 'The newest smoke map could not be read, so smoke may be missing. The last one read is from ' + r.day + '.' : '';
+        return { problem, features: r.features.map((f) => {
           const { density, start, end, satellite } = f.properties;
           return { ...f, properties: { k: density, t: density + ' smoke', d: lines(day(start) + ' ' + utc(start) + ' to ' + (day(end) === day(start) ? '' : day(end) + ' ') + utc(end) + ' UTC', satellite, 'Seen from above, not at the ground') } };
-        })) },
+        }) };
+      }) },
     { id: 'hotspots', name: 'Satellite heat spots', group: 'Weather and air', every: 3600, sections: ['hazards'], credit: 'NASA FIRMS', about: 'Hot places seen by the NOAA-20 satellite. They can be fires, but also gas flares, industry or hot ground. Contiguous United States and Hawaii only.',
-      make: vector([dot('#e76624', 3.5, { 'circle-stroke-width': 1 })], async () => (await api<HeatReply>('hazards/heat')).spots.map((s) =>
-        pt(s.lon, s.lat, { t: 'Satellite heat spot', d: lines('Seen ' + ago(s.time) + (s.daylight ? ', by day' : ', by night'), s.confidence && 'Confidence: ' + s.confidence, s.mw !== null && 'Heat output: ' + s.mw + ' MW', range(s)) }))) },
+      make: vector([dot('#e76624', 3.5, { 'circle-stroke-width': 1 })], async () => {
+        const r = await api<HeatReply>('hazards/heat');
+        return { problem: r.stale ? 'Newer heat spots could not be read. The newest are from ' + ago(r.newest) + '.' : '', features: r.spots.map((s) =>
+          pt(s.lon, s.lat, { t: 'Satellite heat spot', d: lines('Seen ' + ago(s.time) + (s.daylight ? ', by day' : ', by night'), s.confidence && 'Confidence: ' + s.confidence, s.mw !== null && 'Heat output: ' + s.mw + ' MW', range(s)) })) };
+      }) },
   ],
 };

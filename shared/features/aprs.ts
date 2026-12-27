@@ -49,4 +49,4 @@ export type AprsStation = {
 /** heard, via and radioAt are about the sender, never about the object. */
 export type AprsObject = AprsStation & { from: string };
 export type AprsMessage = { time: number; from: string; to: string; text: string };
-export type AprsReply = { stations: AprsStation[]; objects: AprsObject[]; messages: AprsMessage[]; counts: { parsed: number; ignored: number } };
+export type AprsReply = { stations: AprsStation[]; objects: AprsObject[]; messages: AprsMessage[]; counts: { parsed: number; ignored: number }; /** Links that are on but not connected. */ down?: string[] };
