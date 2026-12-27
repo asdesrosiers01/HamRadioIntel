@@ -278,3 +278,8 @@ test('a flare lasts until 30 minutes below half the limit', () => {
   assert.equal(currentFlare(rows(1e-6, 6e-5, 2e-5, 2e-5, 2e-5, 2e-5), 5e-5), null);
   assert.equal(currentFlare(rows(6e-5, 2e-5, 2e-5, 3e-5, 2e-5, 2e-5), 5e-5)!.peak, 6e-5);
 });
+test('a weather alert names a few areas and counts a long list', () => {
+  const body = (area: string) => weatherFindings([alert({ area, ugc: ['XXZ001'] })], { lat: 40, lon: -100 }, ['XXZ001'], 'Severe', NOON)[0].body;
+  assert.equal(body('North; South'), 'H\nNorth; South');
+  assert.equal(body(Array(30).fill('Some County').join('; ')), 'H\n30 areas, including yours.');
+});

@@ -41,6 +41,9 @@ export function vtecKey(vtec: readonly string[]): { key: string | null; over: bo
 }
 const SEVERITY: Record<string, number> = { Severe: 1, Extreme: 2 };
 
+/** Long lists of counties bury the message, and `why` already says that the station is concerned. */
+const shortArea = (area: string) => (area.length <= 80 ? area : area.split(';').length + ' areas, including yours.');
+
 export function weatherFindings(alerts: readonly NwsAlert[], here: LatLon, zones: readonly string[], minSeverity: 'Severe' | 'Extreme', now: number): Finding[] {
   const out = new Map<string, Finding>();
   for (const a of alerts) {
@@ -54,7 +57,7 @@ export function weatherFindings(alerts: readonly NwsAlert[], here: LatLon, zones
     if ((out.get(key)?.rank ?? 0) > rank || (out.get(key)?.rank === rank && !shape)) continue;
     const ends = Date.parse(a.expires);
     out.set(key, {
-      key, rank, level: 'urgent', title: a.event, body: [a.headline, a.area].filter(Boolean).join('\n'),
+      key, rank, level: 'urgent', title: a.event, body: [a.headline, shortArea(a.area)].filter(Boolean).join('\n'),
       why: shape ? 'Your station is inside the marked area.' : a.geometry ? 'Your zone ' + zone + ' is named, but your station is outside the marked area.' : 'Your zone ' + zone + ' is named in this alert.',
       source: 'National Weather Service', observedAt: Date.parse(a.sent) || now, expiresAt: Number.isFinite(ends) ? ends : now + 6 * HOUR,
     });
