@@ -1,0 +1,9 @@
+.nets-checks { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.nets-checks label { display: flex; gap: 5px; align-items: center; }
+.nets-text { font: inherit; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; resize: vertical; }
+.nets-notes { white-space: pre-line; overflow-wrap: anywhere; }
+.nets-quote { margin: 0; border-left: 3px solid var(--line); padding-left: 10px; display: grid; gap: 6px; overflow-wrap: anywhere; }
+.nets-file { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; position: relative; overflow: hidden; }
+.nets-file:hover { border-color: var(--ink3); }
+.nets-file:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nets-file input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
