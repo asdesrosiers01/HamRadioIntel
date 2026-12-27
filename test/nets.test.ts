@@ -160,7 +160,7 @@ test('a reminder comes once for each session, at the lead time', () => {
 test('the server reminds once, also after a restart', async () => {
   const soon = new Date(Date.now() + 8 * MIN).toISOString().slice(11, 16);
   const list = [raw({ start: soon, rule: { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6] } }), raw({ id: 'c', name: 'Storm net', rule: { kind: 'activated' } })];
-  const s = await startServer({ settings: { alerts: { quietOn: false } } });
+  const s = await start({ settings: { alerts: { quietOn: false } } });
   const saved = await s.send('nets', 'PUT', { rev: 0, nets: list });
   assert.equal(saved.status, 200, saved.body);
   const live = await s.live();
@@ -168,7 +168,8 @@ test('the server reminds once, also after a restart', async () => {
   await until('the reminder', async () => (await nets(s)).some((n: any) => n.sentAt !== null), 25000);
   const before = await nets(s);
   assert.deepEqual(before.map((n: any) => n.title), ['Net: Test net']);
-  assert.ok(live.named('notice').length >= 1);
+  // The alert is saved before the page is told, so the page can hear of it a little later.
+  await until('the page is told', () => live.named('notice').length >= 1);
   await s.stop(true);
   const again = await start({ dir: s.dir });
   const live2 = await again.live();
