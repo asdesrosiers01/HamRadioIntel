@@ -1,0 +1,3 @@
+.balloons-list { display: grid; }
+.balloons-list li { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.balloons-list li > div:first-child { display: flex; justify-content: space-between; gap: 10px; }
