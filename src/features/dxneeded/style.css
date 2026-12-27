@@ -1,0 +1,3 @@
+.needed .badge { font-weight: 600; color: var(--accent); }
+.needed .badge.possible, .needed .badge.uncertain, .needed .badge.log { color: var(--ink2); }
+.needed .open { color: #63cf62; }
