@@ -3,8 +3,8 @@
 ## Order of work
 
 1. **Foundation.** Shared parts and an empty place for each feature. Built.
-2. **Nine features, side by side.** Each changes only its own files: aprs, balloons, hazards, nets, astro, dxneeded, logging, privileges, access.
-3. **Integration.** Join them in this order: privileges, access, logging, aprs, balloons, hazards, nets, astro, dxneeded.
+2. **Nine features, side by side.** Each changes only its own files: aprs, balloons, hazards, nets, astro, dxneeded, logging, privileges, access. Built.
+3. **Integration.** Done, in this order: privileges, access, logging, aprs, balloons, hazards, nets, astro, dxneeded.
 
 ## The foundation
 
@@ -15,7 +15,7 @@
 - A cache that never replaces good data with bad.
 - Tests that need no Internet.
 
-**Password login is not built yet.** Its place is ready, and `npm run set-password` says so. Until it is built, keep the server on your own computer.
+**Password login is optional.** Without a password the server answers only to its own computer. See [Access](access.md).
 
 ## Where things go
 
@@ -69,7 +69,7 @@ A test checks these rules:
 | JPL Horizons | It asks for contact details, and is not needed. |
 | KISS over a USB serial port | Opening a port can key some radio interfaces. TCP only. |
 
-SondeHub will be built but off. Its operators object to apps written by AI, so ask them before you turn it on.
+SondeHub is built but off. Its operators object to apps written by AI, so ask them before you turn it on.
 
 ## Your choices
 
@@ -77,24 +77,24 @@ SondeHub will be built but off. Its operators object to apps written by AI, so a
 - Import your log to get alerts for needed stations.
 - Lightning alerts wait during quiet hours, unless you add them to the exceptions.
 - New grids alert on 6 m and up. HF grids are only listed.
-- Set a password before you open the program to other devices, once login is built.
+- Set a password before you open the program to other devices.
 
 ## When you upgrade
 
 - The first save copies your old settings to a file ending in `.before-0.2`.
 - Reload any page that was open.
 - Import your ADIF file again to add states and confirmations.
-- Once the privileges feature is in, tuning is refused until you choose a licence class.
-- Once login is in, opening the program to other computers needs a password.
+- Tuning is refused until you choose a licence class.
+- Opening the program to other computers needs a password.
 
-## Integration checks
+## Still to do
 
 - Run for several hours against simulated radios. Memory must level off.
-- Look at every tab, layer and error state at 1400 and 390 pixels wide.
+- Look at the page on a real phone.
 - Get a separate security review of login, tuning and every listener.
 
 ## Not verified
 
 - No real radio, logger, TNC, APRS server, SondeHub feed or remote access has been tested.
 - The alert limits have not been compared with real days.
-- The lightning image must be checked for transparent pixels where there is no lightning.
+- The lightning image was transparent where there was no lightning in the images looked at. Whether its time marks the end of the 15 minutes is not known.

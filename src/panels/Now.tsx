@@ -37,6 +37,7 @@ function Alerts() {
   const n = useStore((s) => s.notices);
   const [here, setHere] = useState(alertsHere);
   const [desktop, setDesktop] = useState(desktopState);
+  const [allNeeded, setAllNeeded] = useState(false);
   useNow(30000);
   if (!n) return <section><h2>Alerts</h2><p className="dim">Loading alerts…</p></section>;
   const list = activeAlerts(n.active);
@@ -45,10 +46,14 @@ function Alerts() {
   // The oldest of the good checks, so the time holds for all of them.
   const since = checked.length ? Math.min(...checked.map((r) => r.okAt!)) : null;
   const muted = Object.entries(n.mutes);
+  // With a small log nearly every station is needed. They must not push the other alerts out of sight.
+  const needed = list.filter((x) => x.kind === 'dx');
+  const shown = [...list.filter((x) => x.kind !== 'dx'), ...(allNeeded ? needed : needed.slice(0, 3))];
   return <section>
     <h2>Alerts</h2>
     {!n.on ? <p>Alerts are turned off. Turn them on under Setup, Alerts.</p>
-      : list.length ? <ul className="alerts">{list.map((x) => <Alert key={x.id} n={x} />)}</ul>
+      : list.length ? <><ul className="alerts">{shown.map((x) => <Alert key={x.id} n={x} />)}</ul>
+        {needed.length > 3 ? <button onClick={() => setAllNeeded(!allNeeded)}>{allNeeded ? 'Show fewer needed stations' : 'Show ' + (needed.length - 3) + ' more needed stations'}</button> : null}</>
       : since !== null ? <p>No {n.dismissed ? 'other ' : ''}active alerts. Checked {hm(since)}.</p>
       : n.rules.some((r) => r.state === 'waiting') ? <p className="dim">Checking…</p> : <p>Nothing is being checked for alerts.</p>}
     {n.on && n.dismissed ? <p className="dim">{n.dismissed === 1 ? '1 alert you dismissed is' : n.dismissed + ' alerts you dismissed are'} still in force.</p> : null}

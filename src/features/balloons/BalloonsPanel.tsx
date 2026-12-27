@@ -11,7 +11,7 @@ export function BalloonList({ data }: { data: BalloonsReply }) {
   const none = s.aprs === 'off' && s.sondehub === 'off';
   return <>
     {none ? <p>Turn on APRS or SondeHub to see balloons.</p> : s.sondehub === 'off' ? <p className="dim">Showing balloons that use APRS only.</p> : null}
-    {s.aprs === 'unknown' ? <p className="err">APRS could not listen{s.aprsReason ? ': ' + s.aprsReason : ''}</p> : null}
+    {s.aprs === 'unknown' ? <p className="err">APRS may have missed balloons{s.aprsReason ? ': ' + s.aprsReason : ''}</p> : null}
     {['waiting', 'blocked', 'error', 'quiet'].includes(s.sondehub) ? <p className="err">SondeHub: {s.sondehubDetail || s.sondehub}</p> : null}
     {balloons.length ? <ul className="balloons-list">{balloons.map((b) => <li key={b.kind + b.id}>
       <div><b>{b.id}</b><button onClick={() => flyTo(b.lat, b.lon, 7)}>Show</button></div>
