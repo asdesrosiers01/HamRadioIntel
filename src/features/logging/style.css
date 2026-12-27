@@ -1,0 +1,2 @@
+.logging > div { display: grid; gap: 4px; }
+.logging p { overflow-wrap: anywhere; }

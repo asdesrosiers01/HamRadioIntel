@@ -3,17 +3,36 @@
 import dgram from 'node:dgram';
 import { networkInterfaces } from 'node:os';
 import { fromGrid } from '../../shared/geo.ts';
-import { addAdif } from '../adif.ts';
 import { bus } from '../core/exchange.ts';
 import { push } from '../core/live.ts';
+import { bandName, cleanCall, cleanGrid, cleanMode, fromAdif, receiver } from './receive.ts';
 import { equipment, set } from './state.ts';
 
+/** Julian day of 1 January 1970. */
+const EPOCH_DAY = 2440588;
+
+/** null for a message that is not from WSJT-X or is of no use here. Throws if it is cut short or makes no sense. */
 export function parseWsjtx(b: Buffer): any {
   if (b.length < 12 || b.readUInt32BE(0) !== 0xadbccbda) return null;
   let o = 8;
   const u32 = () => { const v = b.readUInt32BE(o); o += 4; return v; };
-  const str = () => { const n = u32(); if (n === 0xffffffff) return ''; const s = b.toString('utf8', o, o + n); o += n; return s; };
+  const str = () => { const n = u32(); if (n === 0xffffffff) return ''; if (o + n > b.length) throw new Error('Cut short'); const s = b.toString('utf8', o, o + n); o += n; return s; };
   const bool = () => b.readUInt8(o++) !== 0;
+  const u64 = () => { const v = Number(b.readBigUInt64BE(o)); o += 8; return v; };
+  /** Milliseconds since 1970, or null if it is not a time that can be relied on. */
+  const time = (): number | null => {
+    const day = Number(b.readBigInt64BE(o)) - EPOCH_DAY;
+    o += 8;
+    const ms = u32();
+    const kind = b.readUInt8(o++);
+    let offset = 0;
+    if (kind === 2) { offset = b.readInt32BE(o); o += 4; }
+    if (kind > 2 || day < -20000 || day > 80000 || ms >= 86400000 || Math.abs(offset) > 86400) return null;
+    const t = day * 86400000 + ms;
+    if (kind) return t - offset * 1000;
+    const d = new Date(t);
+    return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, 0, 0, ms).getTime();
+  };
   const type = u32();
   str();
   if (type === 0) return { type: 'heartbeat' };
@@ -31,6 +50,18 @@ export function parseWsjtx(b: Buffer): any {
     const df = u32();
     const mode = str();
     return { type: 'decode', isNew, snr, df, mode, message: str() };
+  }
+  // Contact logged. JTDX ends after the own grid, and WSJT-X adds more; neither is needed.
+  if (type === 5) {
+    time();
+    const call = str();
+    const grid = str();
+    const mhz = u64() / 1e6;
+    const mode = str();
+    str(); str(); str(); str(); str();
+    const on = time();
+    if (on === null) throw new Error('No usable time');
+    return { type: 'logged', call, grid, mhz, mode, time: on };
   }
   if (type === 12) return { type: 'adif', adif: str() };
   return null;
@@ -51,18 +82,9 @@ export function wsjtx(port: number, multicast?: string, otherComputers = false) 
   let sock: dgram.Socket | null = null;
   let timer: NodeJS.Timeout;
   let heard = 0;
-  // A lost contact stays on show until the link restarts, whatever else happens.
-  let unsaved = 0;
-  let lost = '';
-  const detail = (now = '') => [now, lost].filter(Boolean).join('. ') || undefined;
-  const failedToSave = (e: any) => {
-    const at = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    lost = (++unsaved === 1 ? 'A contact was not saved at ' : unsaved + ' contacts were not saved, the last at ') + at + ': ' + (e?.message ?? e) + '. To add it later, import the log file of WSJT-X under Setup.';
-    console.error('WSJT-X: ' + lost);
-    if (stopped) return;
-    set('wsjtx', { detail: detail() });
-    push('log', { error: lost });
-  };
+  // A lost contact stays on show until it is saved after all or the link restarts, whatever else happens.
+  const contacts = receiver('WSJT-X', 'wsjtx', () => { if (!stopped) set('wsjtx', { detail: detail() }); });
+  const detail = (now = '') => [now, contacts.error()].filter(Boolean).join('. ') || undefined;
   const open = () => {
     const s = (sock = dgram.createSocket({ type: 'udp4', reuseAddr: true }));
     const failed = (why: string) => {
@@ -76,7 +98,7 @@ export function wsjtx(port: number, multicast?: string, otherComputers = false) 
     s.on('error', (e) => failed(e.message));
     s.on('message', (raw, from) => {
       let m: any;
-      try { m = parseWsjtx(raw); } catch { return; }
+      try { m = parseWsjtx(raw); } catch { contacts.ignore(); return; }
       if (!m) return;
       if (!otherComputers && !ownAddress(from.address)) {
         if (equipment.wsjtx.state === 'listening') set('wsjtx', { detail: detail('WSJT-X on another computer is ignored. You can allow it under Setup') });
@@ -86,16 +108,26 @@ export function wsjtx(port: number, multicast?: string, otherComputers = false) 
       if (m.type === 'status') set('wsjtx', { state: 'connected', detail: detail(), mhz: m.mhz, mode: m.mode, transmitting: m.transmitting });
       else if (equipment.wsjtx.state !== 'connected') set('wsjtx', { state: 'connected', detail: detail() });
       if (m.type === 'decode' && m.isNew) {
-        const w = m.message.split(' ');
+        const w = m.message.trim().split(/\s+/);
         const grid = /^[A-R]{2}\d{2}$/.test(w.at(-1)) && w.at(-1) !== 'RR73' ? w.at(-1) : null;
         const at = fromGrid(grid);
-        const d: Decode = { time: Date.now(), snr: m.snr, message: m.message, mhz: equipment.wsjtx.mhz ?? null, call: at ? w.at(-2) : null, grid, lat: at?.lat ?? null, lon: at?.lon ?? null };
+        const d: Decode = { time: Date.now(), snr: m.snr, message: m.message.trim(), mhz: equipment.wsjtx.mhz ?? null, call: at ? w.at(-2) ?? null : null, grid, lat: at?.lat ?? null, lon: at?.lon ?? null };
         recent.unshift(d);
         recent.length = Math.min(recent.length, 300);
         push('decode', d);
         bus.emit('decode', d);
       }
-      if (m.type === 'adif') addAdif(m.adif, 'wsjtx', false).then((r) => push('log', r), failedToSave);
+      // Both forms of a logged contact become one record, because the log merges them.
+      if (m.type === 'logged') {
+        const call = cleanCall(m.call);
+        if (call) void contacts.save({ call, time: m.time, band: bandName(m.mhz), mode: cleanMode(m.mode), ...(m.mhz > 0 ? { mhz: m.mhz } : {}), grid: cleanGrid(m.grid) });
+        else contacts.ignore();
+      }
+      if (m.type === 'adif') try {
+        const { list, refused } = fromAdif(m.adif);
+        contacts.ignore(refused);
+        for (const q of list) void contacts.save(q);
+      } catch { contacts.ignore(); }
     });
     s.bind(port, multicast ? undefined : '127.0.0.1', () => {
       try { if (multicast) s.addMembership(multicast); set('wsjtx', { state: 'listening', detail: detail('Listening on UDP ' + port) }); } catch (e: any) { failed(e.message); }
@@ -107,5 +139,5 @@ export function wsjtx(port: number, multicast?: string, otherComputers = false) 
     if (heard && sock && ms >= QUIET_MS) set('wsjtx', { state: 'quiet', detail: detail('Nothing heard for ' + Math.floor(ms / 60000) + ' min'), transmitting: false });
   }, 5000);
   open();
-  return () => { stopped = true; clearTimeout(timer); clearInterval(watch); try { sock?.close(); } catch { /* already closed */ } };
+  return () => { stopped = true; contacts.end(); clearTimeout(timer); clearInterval(watch); try { sock?.close(); } catch { /* already closed */ } };
 }
