@@ -15,7 +15,7 @@ before(async () => {
   [rig, mesh, udp] = [await fakeRig(), await fakeMesh(), await freeUdp()];
   s = await startServer({ integrations: {
     rigctld: { enabled: true, host: '127.0.0.1', port: rig.port, allowTune: true }, wsjtx: { enabled: true, port: udp }, meshcore: { enabled: true, transport: 'tcp', host: '127.0.0.1', port: mesh.port },
-  } });
+  }, settings: { privileges: { licence: 'general' } } });
 });
 after(async () => { await s.stop(); rig.close(); mesh.close(); });
 

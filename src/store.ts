@@ -3,6 +3,7 @@ import type { Station, StationBasics } from '../shared/types.ts';
 import type { Mode } from '../shared/bands.ts';
 import type { NoticesReply, Popup } from '../shared/notices.ts';
 import type { Values } from '../shared/sections.ts';
+import { planTune, type Licence } from '../shared/privileges.ts';
 import type { SlotId } from './features/types.ts';
 
 export async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
@@ -121,7 +122,13 @@ export function useNow(ms = 1000) {
 }
 /** info is the text of the spot, which may name a mode. */
 export async function tuneRig(mhz: number, mode?: string, info?: string) {
-  try { const r = await send('rig/tune', 'POST', { mhz, mode, info }); toast(['Radio set to ' + mhz.toFixed(4) + ' MHz.', r.note].filter(Boolean).join(' ')); } catch (e: any) { toast(e.message); }
+  try {
+    const r = await send('rig/tune', 'POST', { mhz, mode, info });
+    // Digital spots are tuned to the usual dial, which can differ from the frequency of the spot.
+    const { licence, extraMarginHz } = state.settings.privileges as { licence: Licence; extraMarginHz: number };
+    const plan = planTune({ mhz, mode, info, licence, extraMarginHz });
+    toast(['Radio set to ' + (plan.ok ? plan.hz / 1e6 : mhz).toFixed(4) + ' MHz.', r.note].filter(Boolean).join(' '));
+  } catch (e: any) { toast(e.message); }
 }
 /** Functions to call for each new alert; see src/notify.ts. */
 export const onPopup = new Set<(p: Popup) => void>();
