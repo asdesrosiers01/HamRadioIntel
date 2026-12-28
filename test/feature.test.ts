@@ -13,7 +13,7 @@ import { sleep, until } from './helpers.ts';
 import { links } from '../server/core/links.ts';
 import { BUILT_IN_RULES } from '../server/notices/rules.ts';
 
-const IDS = ['aprs', 'balloons', 'hazards', 'nets', 'astro', 'dxneeded', 'logging', 'privileges', 'access', 'planner'];
+const IDS = ['aprs', 'balloons', 'hazards', 'nets', 'astro', 'dxneeded', 'logging', 'privileges', 'access', 'planner', 'reach'];
 async function sources(dir: string): Promise<string[]> {
   const out: string[] = [];
   for (const e of await readdir(dir, { withFileTypes: true })) {

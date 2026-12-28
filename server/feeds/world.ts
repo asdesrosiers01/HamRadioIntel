@@ -164,8 +164,12 @@ export const mesh = () => memo('mesh', 1800, async () => {
   });
 });
 
+/** The whole list as published, with its age. A short or broken reply never replaces a good one. */
+export const repeaterList = () => freshJson<any[]>('https://hearham.com/api/repeaters/v1', {
+  feed: 'hearham.com repeaters', ttl: 86400, timeout: 90000, check: (b) => { const v = JSON.parse(b); if (!Array.isArray(v) || v.length < 1000) throw new Error('The list was too short'); },
+});
 export const repeaters = () => memo('repeaters', 86400, async () => {
-  const r = await json<any[]>('https://hearham.com/api/repeaters/v1', { feed: 'hearham.com repeaters', ttl: 86400, timeout: 90000 });
+  const r = (await repeaterList()).data;
   return r.filter((x) => x.frequency > 0 && Math.abs(x.latitude) <= 90 && Math.abs(x.longitude) <= 180).map((x) => ({
     call: String(x.callsign ?? ''), mhz: x.frequency / 1e6, offset: (x.offset ?? 0) / 1e6, mode: String(x.mode ?? ''), tone: String(x.encode ?? ''), rxTone: String(x.decode ?? ''),
     city: String(x.city ?? ''), group: String(x.group ?? ''), node: String(x.internet_node ?? ''), up: x.operational === 1, lat: x.latitude, lon: x.longitude,

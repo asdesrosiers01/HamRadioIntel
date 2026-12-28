@@ -37,7 +37,7 @@ The side panel has seven tabs:
 | Conditions | Band conditions, a 24-hour outlook, and a planner for one place |
 | Spots | Who is on the air, and which stations you need |
 | Sky | Satellite passes, balloons, moonbounce and meteor showers |
-| Nets | Your nets and the spotter outlook |
+| Nets | Your nets, the spotter outlook, and repeaters you can reach |
 | Radios | Connected equipment and data sources |
 | Setup | Your station and all settings |
 
@@ -55,6 +55,7 @@ The side panel has seven tabs:
 | [Balloons](docs/balloons.md) | Balloons near you, from APRS and, if you turn it on, SondeHub |
 | [Lightning, smoke and fire](docs/hazards.md) | What the layers and the alert can and cannot tell you |
 | [Nets](docs/nets.md) | Your net list, reminders and the spotter outlook |
+| [Repeater reach](docs/reach.md) | Which 2 m and 70 cm repeaters you can probably use |
 | [Moon and meteors](docs/astro.md) | Moonbounce windows and meteor showers |
 | [Password login](docs/access.md) | Needed before any other device can open the map |
 | [Tailscale](docs/tailscale.md) | The map on your phone or another computer |
@@ -154,6 +155,7 @@ What other services receive, besides your network address:
 | WSPR.live, for the path planner if you turn on its reports | The areas around your 4-character grid square and around the place you choose |
 | Map, font, lightning and smoke image servers | The area you are viewing, straight from your browser, and the address of this page. Over Tailscale that is the full name of the computer and your tailnet |
 | AWS Terrain Tiles, for VHF/UHF coverage | The map squares around your station, each roughly 60 km wide |
+| AWS Terrain Tiles, for repeater reach | A fixed block of squares around yours, each roughly 15 km wide |
 | adsb.lol and OpenSky, for aircraft | The middle of the map you are viewing, rounded to 1 degree |
 | Open-Meteo, for air quality | Points around the middle of the map you are viewing |
 | APRS-IS, only if you turn it on | Your callsign, your location rounded to 0.1 degree, and a distance, as plain text |
