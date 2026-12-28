@@ -26,7 +26,7 @@ const FRESH = 3 * 3600000;
 const basisOk = (b: { solarAt: number | null; soundings: number }) => b.soundings >= 3 || (b.solarAt !== null && Date.now() - b.solarAt < FRESH);
 let paths = { time: 0, cache: new Map<string, any>() };
 /**
- * Chance (0 to 100) that a typical station at target can read you now, from the model alone. An unknown mode is
+ * Chance (0 to 100) that one station picked at random at target can read you now, from the model alone. An unknown mode is
  * judged as SSB. basisOk is false when the model has neither recent solar data nor three live ionosondes,
  * and the chance is then a guess.
  */
@@ -37,7 +37,7 @@ export async function pathNow(target: LatLon, mhz: number, mode?: string): Promi
   const { snr } = predictPath({ tx: s, rx: target, mhz, powerW: watts, iono, txAnt: ant, rxAnt: REFERENCE, noise: NOISE, cache: paths.cache });
   const m = (mode ?? '').toUpperCase();
   const need = m === 'CW' ? MODES.CW : m === 'WSPR' ? MODES.WSPR : /^(FT\d|JT|JS8|Q65|FST4|MSK|PSK|MFSK)/.test(m) ? MODES.FT8 : MODES.SSB;
-  return { chance: Math.round(100 * reliability(snr, need)), basisOk: basisOk(iono.basis) };
+  return { chance: Math.round(100 * reliability(snr, need, mhz)), basisOk: basisOk(iono.basis) };
 }
 
 /** Best reliability per band and region, per mode, for now or for each of the next 24 hours. */
@@ -46,7 +46,7 @@ export const outlook = () => memo('outlook', 300, async () => {
   const { s, ant, watts } = hf();
   const at = (time: number, caches: Map<string, any>) => HF_BANDS.map((b) => REGIONS.map((r) =>
     Math.max(...r.points.map((rx) => (distanceKm(s, rx) < 150 ? -200 : predictPath({ tx: s, rx, mhz: b.mhz, powerW: watts, iono, time, txAnt: ant, rxAnt: REFERENCE, noise: NOISE, cache: caches }).snr)))));
-  const pct = (snr: number[][], m: Mode) => snr.map((row) => row.map((x) => Math.round(100 * reliability(x, MODES[m]))));
+  const pct = (snr: number[][], m: Mode) => snr.map((row, i) => row.map((x) => Math.round(100 * reliability(x, MODES[m], HF_BANDS[i].mhz))));
   const now = at(iono.time, new Map());
   const start = Math.floor(iono.time / 3600000) * 3600000;
   const here = ionoAt(s, iono);

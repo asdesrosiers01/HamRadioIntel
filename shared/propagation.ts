@@ -247,8 +247,25 @@ export function predictPath(o: PathInput): PathResult {
   return best;
 }
 
-/** Chance that a path beats the needed SNR, given about 9 dB of day-to-day spread. */
-export const reliability = (snr: number, needed: number) => 1 / (1 + Math.exp(-(snr - needed) / 5));
+/**
+ * Chance (0 to 1) that one station picked at random among those listening at the far end copies the signal.
+ * Real stations differ widely in antenna, noise and terrain, and the model has errors of its own, so an even chance
+ * takes about 30 dB more than the bare minimum. Fitted to 13 days of WSPR reports; refit it whenever predictPath changes.
+ */
+export function reliability(snr: number, needed: number, mhz: number): number {
+  const octaves = Math.log2(mhz / 10);
+  // 6 m has its own model, and few reports to fit.
+  const [even, spread] = mhz > 30 ? [20, 14] : [30.7 + 8 * octaves, 20 + 3.3 * octaves];
+  const at = (need: number) => 1 / (1 + Math.exp(-(snr - need - even) / (spread * Math.exp(-0.021 * (need + 28)))));
+  // The narrower spread of harder modes would otherwise pass easier ones for very strong signals.
+  return Math.min(at(needed), at(-28));
+}
+
+/** Skill of this model on the seven test days, as listed in the README. 0 is chance, 1 is perfect. */
+export const TEST_SKILL: Record<string, number> = {
+  '160m': 0.53, '80m': 0.48, '60m': 0.49, '40m': 0.39, '30m': 0.38, '20m': 0.30, '17m': 0.29, '15m': 0.29, '12m': 0.25, '10m': 0.24, '6m': 0.16,
+};
+export const skillWord = (k: number | null) => (k === null ? 'Too little data' : k >= 0.4 ? 'Good' : k >= 0.2 ? 'Fair' : k >= 0.1 ? 'Weak' : 'None');
 
 export function coverageGrid(o: Omit<PathInput, 'rx'>, step = 5): Grid {
   const rows = Math.floor(170 / step) + 1;

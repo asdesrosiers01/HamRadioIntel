@@ -37,7 +37,7 @@ Stations on the air now that would give you a new country, US state or grid, and
 
 1. **Heard here**: WSJT-X on this computer decoded the station on that band in the last 15 minutes.
 2. **Heard nearby**: a station within 150 km of you and one within 1000 km of the target heard each other, one way or both, on that band in the last 30 minutes. The report must span at least half the distance to the target.
-3. **Predicted**: the model gives at least a 60% chance. This counts only on 80, 40, 30, 20 and 17 m, because the model has weak or no skill on the other bands.
+3. **Predicted**: the model gives at least a 20% chance that an average station there would copy you. This counts only on 80, 40, 30, 20 and 17 m, because the model has weak or no skill on the other bands.
 
 **Alerts** need a sure country, state or grid, an open band and a spot from the last 15 minutes. HF grids are listed but do not alert. The same need on the same band stays silent for 12 hours. One station gives one alert, for the best thing it offers. If you have chosen a licence class, stations outside your segment are listed but do not alert. A spot that does not name its mode counts as outside only if no mode would fit.
 

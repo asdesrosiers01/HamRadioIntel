@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { HF_BANDS, MODES, type Mode } from '../../shared/bands.ts';
+import { TEST_SKILL, skillWord } from '../../shared/propagation.ts';
 import { setState, useApi, useStore } from '../store.ts';
 
 const RAMP = ['#0e3d7e', '#1757ac', '#2370cd', '#338ced', '#84b9f3', '#cce3fd'];
-/** Reliability 0-100 as one blue ramp; under 10% recedes into the panel. */
-export const heat = (p: number) => (p < 10 ? { background: 'transparent', color: 'var(--ink3)' } : { background: RAMP[Math.min(5, Math.floor((p - 10) / 15))], color: p >= 70 ? '#0b0b0b' : '#ffffff' });
+const STEPS = [5, 10, 20, 35, 50, 65];
+/** Chance 0-100 as one blue ramp; under 5% recedes into the panel. Steps are uneven because honest chances are mostly low. */
+export const heat = (p: number) => (p < STEPS[0] ? { background: 'transparent', color: 'var(--ink3)' } : { background: RAMP[STEPS.findLastIndex((x) => p >= x)], color: p >= 50 ? '#0b0b0b' : '#ffffff' });
 const kpWord = (k: number) => (k >= 5 ? 'Storm' : k >= 4 ? 'Active' : k >= 3 ? 'Unsettled' : 'Quiet');
 
 function Tile({ label, value, unit, note }: { label: string; value: string | number | null; unit?: string; note?: string }) {
@@ -23,26 +25,26 @@ export function Conditions() {
   const d = o.data;
   const ri = d ? Math.max(0, d.regions.findIndex((r: any) => r.id === region)) : 0;
   const best: { b: string; r: string; p: number }[] = d
-    ? d.regions.map((r: any, i: number) => { const col = d.now[mode].map((row: number[]) => row[i]); const p = Math.max(...col); return { b: d.bands[col.indexOf(p)], r: r.name, p }; }).filter((x: any) => x.p >= 50)
+    ? d.regions.map((r: any, i: number) => { const col = d.now[mode].map((row: number[]) => row[i]); const p = Math.max(...col); return { b: d.bands[col.indexOf(p)], r: r.name, p }; }).filter((x: any) => x.p >= 30)
     : [];
   return (
     <div className="stack">
       <section>
         <div className="row"><h2>HF now</h2><Seg value={mode} options={Object.keys(MODES).filter((m) => m !== 'WSPR')} onChange={(m) => setState({ mode: m as Mode })} label="Mode" /></div>
         {o.error && !d ? <p className="err">{o.error}</p> : !d ? <p className="dim">Working out paths from your station…</p> : <>
-          <p>{best.length ? 'Best bets: ' + best.map((x) => x.r + ' on ' + x.b).join(', ') + '.' : 'No long paths look reliable in this mode right now.'}</p>
+          <p>{best.length ? 'Best bets: ' + best.map((x) => x.r + ' on ' + x.b).join(', ') + '.' : 'No region reaches a 30% chance in this mode right now.'}</p>
           <div className="scroll"><table className="matrix">
-            <caption>Chance (%) a {d.watts} W {mode} signal is readable at a typical home station</caption>
-            <thead><tr><th />{d.regions.map((r: any) => <th key={r.id} title={r.name}><button className={r.id === region ? 'on' : ''} onClick={() => setRegion(r.id)}>{r.id}</button></th>)}</tr></thead>
+            <caption>Chance (%) that one home station there, picked at random, copies {d.watts} W {mode}</caption>
+            <thead><tr><th />{d.regions.map((r: any) => <th key={r.id} title={r.name}><button className={r.id === region ? 'on' : ''} onClick={() => setRegion(r.id)}>{r.id}</button></th>)}<th className="record" title="How well this band's forecast did in tests against real reports">Test</th></tr></thead>
             <tbody>{d.bands.map((b: string, i: number) => <tr key={b}><th><button className={b === band ? 'on' : ''} onClick={() => setState({ band: b })}>{b}</button></th>
-              {d.now[mode][i].map((p: number, j: number) => <td key={j} style={heat(p)} title={b + ' to ' + d.regions[j].name + ': ' + p + '%'}>{p}</td>)}</tr>)}</tbody>
+              {d.now[mode][i].map((p: number, j: number) => <td key={j} style={heat(p)} title={b + ' to ' + d.regions[j].name + ': ' + p + '%'}>{p}</td>)}<td className="record" title={'Test skill ' + TEST_SKILL[b] + ' (0 is chance, 1 is perfect)'}>{skillWord(TEST_SKILL[b])}</td></tr>)}</tbody>
           </table></div>
           <h3>Next 24 hours to {d.regions[ri].name}, FT8</h3>
           <div className="day" role="img" aria-label={'Hourly FT8 outlook by band to ' + d.regions[ri].name}>
-            {d.bands.map((b: string, i: number) => <div key={b} className="dayrow"><span>{b}</span>{d.hours.map((h: any) => { const p = h.ft8[i][ri]; return <i key={h.t} style={{ background: p < 10 ? 'var(--line)' : heat(p).background }} title={b + ' at ' + new Date(h.t).toISOString().slice(11, 16) + ' UTC: ' + p + '%'} />; })}</div>)}
+            {d.bands.map((b: string, i: number) => <div key={b} className="dayrow"><span>{b}</span>{d.hours.map((h: any) => { const p = h.ft8[i][ri]; return <i key={h.t} style={{ background: p < STEPS[0] ? 'var(--line)' : heat(p).background }} title={b + ' at ' + new Date(h.t).toISOString().slice(11, 16) + ' UTC: ' + p + '%'} />; })}</div>)}
             <div className="dayrow axis"><span>UTC</span>{d.hours.map((h: any, i: number) => <i key={h.t}>{i % 4 === 0 ? new Date(h.t).toISOString().slice(11, 13) : ''}</i>)}</div>
           </div>
-          <p className="dim">{d.basisOk ? null : 'No recent solar data or ionosondes could be read, so these numbers are a guess. '}Overhead at your station: foF2 {d.here.fof2.toFixed(1)} MHz, MUF {d.here.muf.toFixed(1)} MHz. Uses {d.soundings} live ionosondes and your {d.antenna}. Later hours lean on climatology. Well-equipped DX stations will hear you 10 dB or more beyond this.</p>
+          <p className="dim">{d.basisOk ? null : 'No recent solar data or ionosondes could be read, so these numbers are a guess. '}Overhead at your station: foF2 {d.here.fof2.toFixed(1)} MHz, MUF {d.here.muf.toFixed(1)} MHz. Uses {d.soundings} live ionosondes and your {d.antenna}. Later hours lean on climatology. With many stations listening, the chance that someone hears you is higher, and well-equipped ones hear 10 dB or more beyond this. Test is how well each band's forecast matched real reports. SSB chances are the least tested.</p>
         </>}
       </section>
       <section>
@@ -96,13 +98,12 @@ function Kp({ rows }: { rows: { t: number; kp: number }[] }) {
 function Score() {
   const [open, setOpen] = useState(false);
   const v = useApi(open ? 'prop/validate' : null);
-  const word = (k: number | null) => (k === null ? 'Too little data' : k >= 0.4 ? 'Good' : k >= 0.2 ? 'Fair' : k >= 0.1 ? 'Weak' : 'None');
   return <section><details onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
     <summary>How accurate is this forecast?</summary>
     <p className="dim">Scored against the last hour of real WSPR reports for transmitters near you. Skill compares the model with chance: 0 is a coin flip, 1 is perfect. Other stations' antennas and noise are unknown, so 1 is out of reach.</p>
     {v.error ? <p className="err">{v.error}</p> : !v.data ? <p className="dim">Scoring thousands of paths…</p> : <div className="scroll"><table className="plain">
       <thead><tr><th>Band</th><th>Skill</th><th /><th>Paths</th><th>Heard and predicted</th><th>Heard, missed</th><th>Predicted, not heard</th><th>SNR error</th></tr></thead>
-      <tbody>{v.data.rows.map((r: any) => <tr key={r.band}><th>{r.band}</th><td>{r.skill === null ? '-' : r.skill.toFixed(2)}</td><td>{word(r.skill)}</td><td>{r.paths}</td><td>{r.hit}</td><td>{r.miss}</td><td>{r.falseAlarm}</td><td>{r.rmse === null ? '-' : r.rmse.toFixed(0) + ' dB'}</td></tr>)}</tbody>
+      <tbody>{v.data.rows.map((r: any) => <tr key={r.band}><th>{r.band}</th><td>{r.skill === null ? '-' : r.skill.toFixed(2)}</td><td>{skillWord(r.skill)}</td><td>{r.paths}</td><td>{r.hit}</td><td>{r.miss}</td><td>{r.falseAlarm}</td><td>{r.rmse === null ? '-' : r.rmse.toFixed(0) + ' dB'}</td></tr>)}</tbody>
     </table></div>}
   </details></section>;
 }

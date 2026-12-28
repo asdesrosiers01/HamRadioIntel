@@ -115,7 +115,11 @@ These links are tested only against simulated radios and programs. Reports from 
 
 The average gain is small but real: 0.026, with a 95% range of 0.012 to 0.039. Most of it is on 15, 12 and 10 m. The model now misses more real openings there, but raises far fewer false alarms. Paths from Africa, East Asia and Oceania did not improve. 6 m scored worse, so it keeps the earlier model.
 
-**The percentages run high.** In a separate 5-day check, when the model gave about 98%, 43% of listening WSPR stations actually copied the signal. Use them to compare bands and times, not as true odds.
+**The percentages are the chance that one home station, picked at random among those listening, copies you.** They were fitted to the same 13 tuning days, then checked on 5 other days: when the model gave about 44%, 43% of listening WSPR stations copied the signal, and when it gave about 64%, 62% did. Those 5 days had already helped choose the model, and none had live ionosonde data. Three limits:
+
+- Few WSPR signals are strong enough for voice, so SSB chances could be checked only up to about 6%. Higher ones are extrapolated.
+- 6 m had few reports. In the check it said 2.9% on average and 0.8% was heard.
+- The Test column in **Conditions** labels each band Good, Fair or Weak from the table above. The label rates the forecast, not the band.
 
 **Conditions** shows a live score for your own area, and `node scripts/calibrate.ts` repeats the full test there.
 

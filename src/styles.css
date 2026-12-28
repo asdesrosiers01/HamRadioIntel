@@ -65,10 +65,11 @@ main { flex: 1; display: flex; min-height: 0; position: relative; }
 
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 caption { text-align: left; color: var(--ink3); font-size: 12px; padding-bottom: 4px; }
-.matrix { border-collapse: separate; border-spacing: 2px; table-layout: fixed; }
+.matrix { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed; }
 .matrix td { text-align: center; padding: 3px 0; border-radius: 3px; font-size: 12px; }
 .matrix th { padding: 0; }
-.matrix button { width: 100%; padding: 2px 0; border: 0; background: none; color: var(--ink2); font-size: 11.5px; }
+.matrix .record { color: var(--ink2); font-size: 11px; font-weight: 400; text-align: center; }
+.matrix button { width: 100%; min-height: 24px; padding: 2px 0; border: 0; background: none; color: var(--ink2); font-size: 11.5px; }
 .matrix button.on { color: var(--accent); font-weight: 700; }
 .plain th, .plain td { text-align: left; font-weight: 400; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .plain thead th { color: var(--ink3); vertical-align: bottom; }
@@ -89,7 +90,7 @@ caption { text-align: left; color: var(--ink3); font-size: 12px; padding-bottom:
 dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
 dt { color: var(--ink2); }
 dd { text-align: right; }
-summary { cursor: pointer; font-weight: 650; }
+summary { cursor: pointer; font-weight: 650; min-height: 24px; line-height: 24px; }
 details > * + * { margin-top: 8px; }
 .list { display: grid; gap: 9px; }
 .list li { overflow-wrap: anywhere; }

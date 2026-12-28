@@ -1,5 +1,6 @@
 import type { ImageSource, Map as MlMap } from 'maplibre-gl';
 import { ALL_BANDS, BEACONS, BEACON_FREQS, HF_BANDS, MODES, bandOf, beaconOn } from '../../shared/bands.ts';
+import { reliability } from '../../shared/propagation.ts';
 import { circle, destination, distanceKm, greatCircle, subsolar, sublunar, toGrid, unwrap } from '../../shared/geo.ts';
 import { api, getState } from '../store.ts';
 import { loadSats } from '../sats.ts';
@@ -116,9 +117,9 @@ const ON_AIR: LayerDef[] = [
 ];
 
 const PROPAGATION: LayerDef[] = [
-  { id: 'prop', name: 'HF coverage from my station', group: 'Propagation', every: 300, uses: ['band', 'mode'], credit: 'App model; KC2G/GIRO; NOAA', about: 'Where your signal should be readable now on the selected band and mode, with your power and antenna. An estimate; see its score under Conditions.',
-    legend: [{ color: '#0e3d7e', label: 'Marginal' }, { color: '#338ced', label: '+10 dB' }, { color: '#cce3fd', label: '+30 dB' }],
-    make: gridLayer(() => api('prop/grid?band=' + getState().band), () => { const n = MODES[getState().mode]; return ramp([[n - 3, BLUE[700]], [n + 10, BLUE[400]], [n + 30, BLUE[100]]]); }) },
+  { id: 'prop', name: 'HF coverage from my station', group: 'Propagation', every: 300, uses: ['band', 'mode'], credit: 'App model; KC2G/GIRO; NOAA', about: 'The chance that one home station, picked at random, copies you now on the selected band and mode, with your power and antenna. Blank below 5%. An estimate; see its score under Conditions.',
+    legend: [{ color: '#0e3d7e', label: '5%' }, { color: '#338ced', label: '30%' }, { color: '#cce3fd', label: '65%' }],
+    make: gridLayer(() => api('prop/grid?band=' + getState().band), () => { const { mode, band } = getState(); const mhz = HF_BANDS.find((b) => b.id === band)!.mhz; const color = ramp([[0.05, BLUE[700]], [0.3, BLUE[400]], [0.65, BLUE[100]]]); return (snr) => color(reliability(snr, MODES[mode], mhz)); }) },
   { id: 'muf', name: 'Maximum usable frequency', group: 'Propagation', every: 900, credit: 'KC2G; GIRO', about: 'Highest frequency for a 3,000 km F2 hop, from live ionosondes. Contours by KC2G.',
     make: vector([
       { slot: 'line', type: 'line', click: true, paint: { 'line-color': ['interpolate', ['linear'], ['get', 'v'], 5, '#1757ac', 14, '#338ced', 28, '#cce3fd'], 'line-width': 2 } },

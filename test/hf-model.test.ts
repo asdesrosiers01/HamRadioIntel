@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ionoAt, modelFoEs, modelFoF2, predictPath, stormIndex, type Ionosphere } from '../shared/propagation.ts';
+import { ionoAt, modelFoEs, modelFoF2, predictPath, reliability, skillWord, stormIndex, TEST_SKILL, type Ionosphere } from '../shared/propagation.ts';
+import { HF_BANDS, MODES } from '../shared/bands.ts';
 import { sixMetrePath } from '../shared/six-metres.ts';
 
 const mid = { lat: 45, lon: -75 };
@@ -34,4 +35,20 @@ test('6 m keeps its own model, also when bands share one cache', () => {
   assert.equal(predictPath({ ...o, mhz: 28.2, cache }).snr, hf);
   assert.equal(predictPath({ ...o, mhz: 50.3, cache }).snr, alone);
   assert.equal(predictPath({ ...o, mhz: 28.2, cache }).snr, hf);
+});
+
+test('chances: a bare minimum signal is a poor bet, an even chance takes about 30 dB more, and more signal always helps', () => {
+  assert.ok(reliability(MODES.WSPR, MODES.WSPR, 14.1) < 0.2);
+  assert.ok(Math.abs(reliability(MODES.WSPR + 30.7, MODES.WSPR, 10) - 0.5) < 0.01);
+  for (const b of HF_BANDS) for (const need of Object.values(MODES)) {
+    let last = 0;
+    for (let snr = -60; snr <= 60; snr += 5) { const p = reliability(snr, need, b.mhz); assert.ok(p > last && p < 1, b.id); last = p; }
+  }
+  // The same signal is never easier to copy in a mode that needs more of it.
+  for (const b of HF_BANDS) for (let snr = -60; snr <= 60; snr += 5) assert.ok(reliability(snr, MODES.SSB, b.mhz) <= reliability(snr, MODES.CW, b.mhz) && reliability(snr, MODES.CW, b.mhz) <= reliability(snr, MODES.FT8, b.mhz), b.id + ' at ' + snr);
+});
+
+test('every band carries a test record', () => {
+  for (const b of HF_BANDS) assert.match(skillWord(TEST_SKILL[b.id]), /^(Good|Fair|Weak)$/, b.id);
+  assert.equal(skillWord(null), 'Too little data');
 });

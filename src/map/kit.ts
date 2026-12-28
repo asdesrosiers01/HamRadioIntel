@@ -62,7 +62,7 @@ const setData = (map: MlMap, id: string, data: any) => (map.getSource(id) as Geo
 const drop = (map: MlMap, id: string) => { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); };
 const opacity = (id: string) => getState().opacity[id] ?? 0.7;
 
-export function vector(specs: Spec[], load: (map: MlMap) => Promise<F[] | { features: any[]; /** Why something can be missing. */ problem?: string }>, source: Record<string, any> = {}) {
+export function vector(specs: Spec[], load: (map: MlMap) => Promise<F[] | { features: any[]; /** Why something can be missing. */ problem?: string; /** Said instead of a count when the layer is not set up. */ off?: string }>, source: Record<string, any> = {}) {
   return (map: MlMap, id: string): Handle => {
     map.addSource(id, { type: 'geojson', data: fc([]), ...source } as any);
     const ids = specs.map((s, i) => {
@@ -77,6 +77,7 @@ export function vector(specs: Spec[], load: (map: MlMap) => Promise<F[] | { feat
         const r = await load(map);
         const features = Array.isArray(r) ? r : r.features;
         setData(map, id, fc(features));
+        if (!Array.isArray(r) && r.off) return r.off;
         return counted(features.length, Array.isArray(r) ? '' : r.problem ?? '');
       },
       remove: () => {
