@@ -6,7 +6,7 @@ import { getMap } from '../map/current.ts';
 import { api, edits, saveStation, send, setState, toast, useStore } from '../store.ts';
 
 const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="field"><span>{label}</span>{children}</label>;
-function Num({ label, value, onChange, optional }: { label: string; value: number | undefined; onChange: (v: number | undefined) => void; optional?: boolean }) {
+export function Num({ label, value, onChange, optional }: { label: string; value: number | undefined; onChange: (v: number | undefined) => void; optional?: boolean }) {
   const [text, setText] = useState(value === undefined ? '' : String(value));
   return <Field label={label}><input inputMode="decimal" required={!optional} value={text} onBlur={() => { const n = decimal(text); if (Number.isFinite(n)) setText(String(n)); }}
     onChange={(e) => {

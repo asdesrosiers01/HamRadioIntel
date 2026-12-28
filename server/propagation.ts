@@ -9,8 +9,8 @@ import type { Antenna } from '../shared/types.ts';
 
 /** The far end is assumed to be a typical home station: a lossy wire at 10 m and suburban noise. */
 export const REFERENCE: Antenna = { id: 'ref', name: 'Typical home wire', type: 'wire', use: 'hf', heightM: 10, gainDbi: 2, lossDb: 5 };
-const NOISE = 'residential' as const;
-const hf = () => {
+export const NOISE = 'residential' as const;
+export const hf = () => {
   const s = station();
   return { s, ant: s.antennas.find((a) => a.use === 'hf') ?? REFERENCE, watts: s.radios.find((r) => /160m|80m|40m|20m|10m|hf/i.test(r.bands))?.powerW ?? 100 };
 };
@@ -23,7 +23,7 @@ export const grid = (band: string) => memo('grid' + band, 300, async () => {
 });
 
 const FRESH = 3 * 3600000;
-const basisOk = (b: { solarAt: number | null; soundings: number }) => b.soundings >= 3 || (b.solarAt !== null && Date.now() - b.solarAt < FRESH);
+export const basisOk = (b: { solarAt: number | null; soundings: number }) => b.soundings >= 3 || (b.solarAt !== null && Date.now() - b.solarAt < FRESH);
 let paths = { time: 0, cache: new Map<string, any>() };
 /**
  * Chance (0 to 100) that one station picked at random at target can read you now, from the model alone. An unknown mode is

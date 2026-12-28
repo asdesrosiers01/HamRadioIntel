@@ -12,5 +12,6 @@ import { sections as dxneeded } from './dxneeded.ts';
 import { sections as logging } from './logging.ts';
 import { sections as privileges } from './privileges.ts';
 import { sections as access } from './access.ts';
+import { sections as planner } from './planner.ts';
 
-export const SECTIONS: readonly Section[] = [...BUILT_IN, ...aprs, ...balloons, ...hazards, ...nets, ...astro, ...dxneeded, ...logging, ...privileges, ...access];
+export const SECTIONS: readonly Section[] = [...BUILT_IN, ...aprs, ...balloons, ...hazards, ...nets, ...astro, ...dxneeded, ...logging, ...privileges, ...access, ...planner];

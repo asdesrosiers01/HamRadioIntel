@@ -34,7 +34,7 @@ The side panel has seven tabs:
 | Tab | Shows |
 |---|---|
 | Now | Active alerts, hazards near you, nets on now, stations worth working, and headlines |
-| Conditions | Band conditions and a 24-hour outlook |
+| Conditions | Band conditions, a 24-hour outlook, and a planner for one place |
 | Spots | Who is on the air, and which stations you need |
 | Sky | Satellite passes, balloons, moonbounce and meteor showers |
 | Nets | Your nets and the spotter outlook |
@@ -47,6 +47,7 @@ The side panel has seven tabs:
 
 | Guide | About |
 |---|---|
+| [Path planner](docs/planner.md) | The best band and hour for one place, and what another antenna would change |
 | [Needed DX](docs/dxneeded.md) | Stations on the air that would give you a new country, state or grid |
 | [Tuning](docs/privileges.md) | Click-to-tune inside the segments of your US licence class |
 | [Logging programs](docs/logging.md) | Contacts from WSJT-X, JTDX, N1MM Logger+ and N3FJP |
@@ -150,6 +151,7 @@ What other services receive, besides your network address:
 |---|---|
 | Weather services, and NOAA for the lightning alert | Your location rounded to about 10 km. The National Weather Service uses it to find your forecast zone and office. Rounding can pick a neighbouring zone; correct it under **Setup**, **Severe weather**. |
 | Spotting services | Your callsign and grid square |
+| WSPR.live, for the path planner if you turn on its reports | The areas around your 4-character grid square and around the place you choose |
 | Map, font, lightning and smoke image servers | The area you are viewing, straight from your browser, and the address of this page. Over Tailscale that is the full name of the computer and your tailnet |
 | AWS Terrain Tiles, for VHF/UHF coverage | The map squares around your station, each roughly 60 km wide |
 | adsb.lol and OpenSky, for aircraft | The middle of the map you are viewing, rounded to 1 degree |
