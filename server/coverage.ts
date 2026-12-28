@@ -2,8 +2,10 @@
 // 4/3-earth curvature, ground reflection, clutter, and diffraction over the dominant obstruction.
 import { PNG } from 'pngjs';
 import { cached, memo } from './cache.ts';
-import { station } from './config.ts';
+import { section, station } from './config.ts';
 import { D, bearingDeg, destination, distanceKm } from '../shared/geo.ts';
+import { buildingLoss } from '../shared/building.ts';
+import type { BuildingSettings } from '../shared/features/reach.ts';
 import type { Grid } from '../shared/types.ts';
 
 const Z = 9;
@@ -36,13 +38,16 @@ export const knifeEdge = (v: number) => (v <= -0.78 ? 0 : 6.9 + 20 * Math.log10(
  * Median loss in dB between a fixed antenna and a mobile. Whichever is larger of free-space and plane-earth
  * loss, plus clutter fitted to Hata's suburban curves, plus diffraction with the ITU-R P.1812 correction for
  * the terrain a single edge ignores. baseM is the fixed antenna's height above the surrounding terrain.
+ * Plane-earth loss already holds what flat ground does, so only the diffraction beyond that is added.
  */
+const overEdge = (v: number, km: number) => { const e = knifeEdge(v); return e + (1 - Math.exp(-e / 6)) * (10 + 0.02 * km); };
+export const terrainExtra = (mhz: number, km: number, baseM: number, rxM: number, v: number) =>
+  Math.max(0, overEdge(v, km) - overEdge(-2 * Math.sqrt(baseM * rxM) * Math.sqrt(2 / ((299.79 / mhz) * km * 1000)), km));
 export function mobileLoss(mhz: number, km: number, baseM: number, rxM: number, v: number) {
   const free = 32.45 + 20 * Math.log10(mhz) + 20 * Math.log10(km);
   const plane = 40 * Math.log10(km * 1000) - 20 * Math.log10(baseM * rxM);
   const clutter = 4 + 20 * Math.log10(mhz / 146);
-  const edge = knifeEdge(v);
-  return Math.max(free, plane) + clutter + edge + (1 - Math.exp(-edge / 6)) * (10 + 0.02 * km);
+  return Math.max(free, plane) + clutter + terrainExtra(mhz, km, baseM, rxM, v);
 }
 
 export const coverage = (mhz: number, rxHeight: number) => {
@@ -52,13 +57,15 @@ export const coverage = (mhz: number, rxHeight: number) => {
   const hAnt = ant?.heightM ?? 10;
   const gain = (mhz > 300 ? (ant?.gainDbi70cm ?? ant?.gainDbi) : ant?.gainDbi) ?? 2;
   const power = radio?.powerW ?? 50;
-  return memo(['cov', mhz, rxHeight, s.lat, s.lon, hAnt, gain, power].join(), 86400, async () => {
+  const loss = ant?.lossDb ?? 2;
+  const house = section<BuildingSettings>('reach-building');
+  return memo(['cov', mhz, rxHeight, s.lat, s.lon, hAnt, gain, power, loss, JSON.stringify(house)].join(), 86400, async () => {
     const maxKm = 100;
     const stepKm = 0.4;
     const nR = maxKm / stepKm;
     const nAz = 360;
     const ground = await elevation(s.lat, s.lon);
-    const eirp = 30 + 10 * Math.log10(power) + gain - (ant?.lossDb ?? 2);
+    const eirp = 30 + 10 * Math.log10(power) + gain - loss;
     const lambda = 299.79 / mhz;
     const polar = new Float32Array(nAz * (nR + 1));
     for (let a = 0; a < nAz; a++) {
@@ -71,6 +78,8 @@ export const coverage = (mhz: number, rxHeight: number) => {
       // Height above the average terrain 3 to 15 km out, as broadcasters measure it.
       const [r0, r1] = [Math.round(3 / stepKm), Math.round(15 / stepKm)];
       const base = Math.max(hAnt, h0 - h.slice(r0, r1 + 1).reduce((t, x) => t + x, 0) / (r1 - r0 + 1));
+      // The steepest climb to any ground passed so far.
+      let climb = -Infinity;
       for (let i = 1; i <= nR; i++) {
         const d = i * stepKm * 1000;
         const h1 = h[i] + rxHeight;
@@ -82,7 +91,9 @@ export const coverage = (mhz: number, rxHeight: number) => {
           const vj = clear * Math.sqrt((2 * d) / (lambda * d1 * (d - d1)));
           if (vj > v) v = vj;
         }
-        polar[a * (nR + 1) + i] = eirp - mobileLoss(mhz, d / 1000, base, rxHeight, v);
+        const slope = Math.max(climb, (h1 - h0) / d);
+        climb = Math.max(climb, (h[i] - (d * d) / (2 * (4 / 3) * 6371000) - h0) / d);
+        polar[a * (nR + 1) + i] = eirp - mobileLoss(mhz, d / 1000, base, rxHeight, v) - (house.on ? buildingLoss(house, hAnt, mhz, a, d, slope) : 0);
       }
     }
     const n = 160;
@@ -98,6 +109,6 @@ export const coverage = (mhz: number, rxHeight: number) => {
       values.push(i > nR ? null : Math.round(polar[(Math.round(bearingDeg(s, p)) % 360) * (nR + 1) + i]));
     }
     const grid: Grid = { lat0, lon0, dLat, dLon, rows: n + 1, cols: n + 1, values };
-    return { grid, groundM: Math.round(ground), antennaM: hAnt, eirpDbm: Math.round(eirp), mhz };
+    return { grid, groundM: Math.round(ground), antennaM: hAnt, eirpDbm: Math.round(eirp), mhz, building: house.on };
   });
 };

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { PNG } from 'pngjs';
 import { bothWays, cleanList, coversBand, edgeLoss, freeSpace, margins, surroundingsLoss, terrainLoss, weakestFm, wordFor, type Profile, type ReachDetail, type ReachReply } from '../shared/reach.ts';
+import { buildingLoss, launchSlope, wallLoss, type Building } from '../shared/building.ts';
+import { mobileLoss, terrainExtra } from '../server/coverage.ts';
 import { block } from '../server/features/reach/terrain.ts';
 import { assertPrivate, startServer, STATION, type Fixture, type StartOptions, type TestServer } from './helpers.ts';
 
@@ -121,4 +123,44 @@ test('no usable list, no station, no antenna', async () => {
   const empty = await start({ station: vhf, fixtures: [list(filler), tile(0)] });
   assert.deepEqual((await empty.get<ReachReply>('reach')).items, []);
   assert.deepEqual((await empty.requests()).filter((u) => /elevation/.test(u)), [], 'no repeater, no terrain');
+});
+
+const house: Building = { bearing: 315, widthM: 12, heightM: 9, distanceM: 6, walls: 'wood' };
+test('a building beside the antenna', () => {
+  for (const [mhz, wood, metal] of [[146, 10.2, 36.62], [446, 11.45, 30.28], [915, 12.5, 28.32]]) { close(wallLoss('wood', mhz), wood, 0.01); close(wallLoss('metal', mhz), metal, 0.01); }
+  const at = (mhz: number, bearing: number, b: Partial<Building> = {}, slope = 0, ant = 6) => buildingLoss({ ...house, ...b }, ant, mhz, bearing, 10000, slope);
+  const table: [number, number[]][] = [[146, [12.47, 11.98, 9.93, 5.17, 0.68, 0, 0]], [446, [16.54, 16.07, 13.74, 5.65, 0, 0, 0]], [915, [19.34, 18.89, 16.52, 5.83, 0, 0, 0]]];
+  for (const [mhz, want] of table) [315, 330, 345, 0, 15, 30, 135].forEach((b, i) => close(at(mhz, b), want[i], 0.02, mhz + ' MHz toward ' + b));
+  for (const [mhz, metal, low, slope] of [[146, 13.23, 2.49, 11.61], [446, 17.68, 0.45, 15.54], [915, 20.72, 0, 18.33]]) {
+    close(at(mhz, 315, { walls: 'metal' }), metal, 0.02); close(at(mhz, 315, { heightM: 5 }), low, 0.02); close(at(mhz, 315, {}, 0.1), slope, 0.02);
+  }
+  assert.equal(launchSlope([0, 1, 2], [0, 0, 0], 100, 50), -0.025);
+  assert.ok(launchSlope([0, 1, 2], [0, 200, 0], 100, 50) > 0.1);
+});
+test('flat ground is not charged twice in the coverage map', () => {
+  for (const [mhz, km, v, want] of [[146, 10, -0.0655, 0.33], [146, 40, 0.1759, 3.05], [146, 10, 1.0949, 12.58], [446, 10, 1.9137, 18.17]]) close(terrainExtra(mhz, km, 10, 2, v), want, 0.02, mhz + ' MHz ' + km + ' km');
+  close(terrainExtra(446, 10, 310, 2, 0.7062), 20.68, 0.02, 'a real hill below a high station still counts');
+  close(mobileLoss(146, 10, 10, 2, -0.0655), 138.31, 0.02);
+});
+test('a building lowers the result only in its direction, and a mark keeps what was said', async () => {
+  const s = await start({ station: vhf, fixtures: [list([...near, rec({ id: 8, callsign: 'SOUTH', latitude: 40.5789, longitude: -97.8765, frequency: 145.2e6 }), ...filler]), tile(300)] });
+  const by = (r: ReachReply, call: string) => r.items.find((x) => x.call === call)!;
+  const before = await s.get<ReachReply>('reach');
+  const post = (id: string, body: object) => s.send('reach/' + id + '/mark', 'POST', body);
+  assert.equal((await post('2', { outcome: 'worked' })).status, 200);
+  assert.equal((await s.send('settings/reach-building', 'PUT', { on: true, bearing: 0, distanceM: 6, widthM: 14, heightM: 20, walls: 'metal' })).status, 200);
+  const r = await s.get<ReachReply>('reach');
+  assert.ok(by(r, 'FAR').hearDb! <= by(before, 'FAR').hearDb! - 5, 'north is weaker');
+  assert.ok(by(r, 'FAR').notes.includes('Your building is in the way.'));
+  assert.equal(by(r, 'SOUTH').hearDb, by(before, 'SOUTH').hearDb, 'south is unchanged');
+  assert.equal(by(r, 'FAR').mark?.outcome, 'worked');
+  const said = by(before, 'FAR').result;
+  assert.deepEqual([r.score!.marked, r.score!.shouldTotal, r.score!.unlikelyTotal], [1, Number(said === 'should'), Number(said === 'unlikely')], 'scored against the word shown when it was marked');
+  for (const body of [{ outcome: 'maybe' }, {}, { outcome: 'worked', extra: 1 }, []]) assert.equal((await post('2', body)).status, 400);
+  assert.equal((await post('999', { outcome: 'worked' })).status, 404);
+  await Promise.all([post('1', { outcome: 'heard' }), post('8', { outcome: 'no' })]);
+  assert.equal((await s.get<ReachReply>('reach')).score!.marked, 3, 'two marks at once are both kept');
+  assert.equal((await post('2', { outcome: null })).status, 200);
+  assert.equal(by(await s.get<ReachReply>('reach'), 'FAR').mark, undefined);
+  await assertPrivate(s);
 });

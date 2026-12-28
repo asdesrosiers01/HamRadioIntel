@@ -127,7 +127,7 @@ The average gain is small but real: 0.026, with a 95% range of 0.012 to 0.039. M
 
 Other limits:
 
-- **VHF/UHF coverage** follows real terrain and a standard loss model, but has not been compared with measured signals.
+- **VHF/UHF coverage** follows real terrain and a standard loss model, but has not been compared with measured signals. The shadow of a building beside your antenna is a rough estimate.
 - **Carrier strike groups** are placed at the middle of the sea named in a public weekly news report. They are not positions.
 - **SOTA** is limited to summits mentioned in DX cluster spots, placed at the country. SOTA's API terms require approval for AI-generated software, so this program does not use that API.
 - **Ocean air routes** are great circles between busy city pairs, not the day's filed tracks.

@@ -2,12 +2,14 @@ import { HttpError, type ServerFeature } from '../../core/feature.ts';
 import { isConfigured, section, station } from '../../config.ts';
 import { repeaterList } from '../../feeds/world.ts';
 import { bearingDeg, distanceKm } from '../../../shared/geo.ts';
-import { REPEATER, bandOfReach, bothWays, cleanList, coversBand, freeSpace, limitOf, margins, surroundingsLoss, terrainLoss, wordFor, type Listing, type MyGear, type Profile, type ReachDetail, type ReachItem, type ReachReply } from '../../../shared/reach.ts';
-import type { Settings } from '../../../shared/features/reach.ts';
+import { REPEATER, bandOfReach, bothWays, cleanList, coversBand, freeSpace, limitOf, margins, surroundingsLoss, terrainLoss, wordFor, type Listing, type MyGear, type Profile, type Outcome, type ReachDetail, type ReachItem, type ReachReply } from '../../../shared/reach.ts';
+import { buildingLoss, launchSlope } from '../../../shared/building.ts';
+import type { BuildingSettings, Settings } from '../../../shared/features/reach.ts';
+import { OUTCOMES, setMark, withMarks } from './marks.ts';
 import { block, highest, prepare, profile } from './terrain.ts';
 
 const MOST = 300;
-type Mine = { lat: number; lon: number; heightM: number; gear: Record<'2m' | '70cm', MyGear>; yagi: boolean; assumed: string[] };
+type Mine = { lat: number; lon: number; heightM: number; gear: Record<'2m' | '70cm', MyGear>; house: BuildingSettings; assumed: string[] };
 function mine(): Mine {
   const s = station();
   const a = s.antennas.find((x) => x.use === 'vhf');
@@ -21,7 +23,7 @@ function mine(): Mine {
   const both = { '2m': gear('2m'), '70cm': gear('70cm') };
   if (a?.type === 'yagi') assumed.push('Your beam is taken to point at each repeater.');
   assumed.push('Each repeater: ' + REPEATER.watts + ' W and an antenna 10 to 40 m up. Lists do not give the real figures.');
-  return { lat: s.lat, lon: s.lon, heightM: a ? (a.heightM + (a.endHeightM ?? a.heightM)) / 2 : 2, gear: both, yagi: a?.type === 'yagi', assumed };
+  return { lat: s.lat, lon: s.lon, heightM: a ? (a.heightM + (a.endHeightM ?? a.heightM)) / 2 : 2, gear: both, house: section<BuildingSettings>('reach-building'), assumed };
 }
 
 const searchM = (l: Listing) => (l.place === 'rough' ? 1000 : 300);
@@ -44,8 +46,13 @@ async function judge(me: Mine, l: Listing, set: Settings): Promise<ReachItem> {
   const band = bandOfReach(l.outMhz)!;
   const mhz = (l.outMhz + l.inMhz) / 2;
   const around = surroundingsLoss(me.heightM, set.surroundings, mhz);
+  let blocked = 0;
   const list = paths.flatMap((p) => REPEATER.heights.map(([h, weight]) => {
-    const loss = freeSpace(mhz, p.km[p.km.length - 1]) + terrainLoss(p, around.height, h, mhz).total + around.loss;
+    const km = p.km[p.km.length - 1];
+    const house = me.house.on ? buildingLoss(me.house, me.heightM, mhz, base.bearing, km * 1000, launchSlope(p.km, p.m, p.m[0] + me.heightM, p.m[p.m.length - 1] + h)) : 0;
+    blocked = Math.max(blocked, house);
+    // The surroundings already stand for ordinary houses, so the larger of the two counts, not both.
+    const loss = freeSpace(mhz, km) + terrainLoss(p, around.height, h, mhz).total + Math.max(around.loss, house);
     return { weight, ...margins(loss, l.outMhz, l.inMhz, me.gear[band], set.surroundings) };
   }));
   const two = bothWays(list);
@@ -53,6 +60,7 @@ async function judge(me: Mine, l: Listing, set: Settings): Promise<ReachItem> {
   const mean = (k: 'hear' | 'work') => list.reduce((s, x) => s + x.weight * x[k], 0) / list.reduce((s, x) => s + x.weight, 0);
   const [hear, work] = [mean('hear'), mean('work')];
   const limit = limitOf(hear, work);
+  if (blocked >= 3) base.notes.push('Your building is in the way.');
   return { ...base, result: wordFor(two, place === 'rough'), limit, two, hearDb: Math.round(hear), workDb: Math.round(work),
     reason: limit === 'work' ? 'You will probably hear it before you can get into it.' : limit === 'hear' ? 'You will probably get into it before you can hear it.' : 'Both directions are about equal.' };
 }
@@ -76,7 +84,7 @@ async function reach(): Promise<{ reply: ReachReply; me: Mine; list: Listing[]; 
       // In order of bearing, so that neighbours share decoded tiles. Other requests get their turn in between.
       for (const l of [...near].sort((a, b) => bearingDeg(me, a) - bearingDeg(me, b))) { items.push(await judge(me, l, set)); await new Promise((r) => setImmediate(r)); }
       items.sort((a, b) => Number(b.listedUp) - Number(a.listedUp) || ORDER[a.result] - ORDER[b.result] || a.km - b.km);
-      return { listAt: raw.at, stale: raw.stale, radiusKm: set.radiusKm, total: list.length, assumed: me.assumed, skipped, missingTerrain: missing > 0, items };
+      return { listAt: raw.at, stale: raw.stale, radiusKm: set.radiusKm, total: list.length, assumed: me.assumed, skipped, missingTerrain: missing > 0, items, score: null };
     };
     const mineNow: Held = { key, until: Date.now() + 86400000, list: near, reply: work() };
     held = mineNow;
@@ -84,7 +92,8 @@ async function reach(): Promise<{ reply: ReachReply; me: Mine; list: Listing[]; 
   }
   const now = held;
   // The age can change while the list stays the same.
-  return { reply: { ...(await now.reply), stale: raw.stale }, me, list: now.list, set };
+  const done = await now.reply;
+  return { reply: { ...done, ...(await withMarks(done.items, me)), stale: raw.stale }, me, list: now.list, set };
 }
 
 async function detail(id: string): Promise<ReachDetail> {
@@ -114,10 +123,20 @@ async function detail(id: string): Promise<ReachDetail> {
   } };
 }
 
+async function mark(id: string, body: any): Promise<ReachReply> {
+  if (!body || typeof body !== 'object' || Object.keys(body).join() !== 'outcome' || !(body.outcome === null || OUTCOMES.includes(body.outcome))) throw new HttpError(400, 'Choose worked, heard, not reached, or nothing');
+  const { reply, me } = await reach();
+  const item = reply.items.find((x) => x.id === id);
+  if (!item) throw new HttpError(404, 'That repeater is not in the list');
+  await setMark(item, body.outcome as Outcome | null, me);
+  return (await reach()).reply;
+}
+
 export const feature: ServerFeature = {
-  id: 'reach', sections: ['reach'],
+  id: 'reach', sections: ['reach', 'reach-building'],
   routes(r) {
     r.get('reach', async () => (await reach()).reply);
     r.get('reach/:id', (q) => detail(String(q.params.id)));
+    r.post('reach/:id/mark', (q) => mark(String(q.params.id), q.body));
   },
 };

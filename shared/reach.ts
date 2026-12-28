@@ -197,10 +197,14 @@ export function cleanList(raw: readonly any[], near: (p: { lat: number; lon: num
 /** The radio that covers a band, by the text its owner wrote. "12m" is not "2m". */
 export const coversBand = (text: string, band: '2m' | '70cm') => (band === '2m' ? /(^|[^0-9])2\s*m\b|vhf/i : /(^|[^0-9])70\s*cm\b|uhf/i).test(text);
 
+export type Outcome = 'worked' | 'heard' | 'no';
+export const OUTCOME_WORDS: Record<Outcome, string> = { worked: 'You worked it', heard: 'You heard it', no: 'You could not reach it' };
+/** Worked marks against the word shown when each was set. */
+export type Score = { marked: number; shouldWorked: number; shouldTotal: number; unlikelyWorked: number; unlikelyTotal: number };
 export type ReachItem = Omit<Listing, 'place' | 'placeNote' | 'up'> & {
-  listedUp: boolean; km: number; bearing: number; result: Word; reason: string; limit: 'hear' | 'work' | 'equal'; hearDb: number | null; workDb: number | null; two: number | null; notes: string[];
+  listedUp: boolean; km: number; bearing: number; result: Word; reason: string; limit: 'hear' | 'work' | 'equal'; hearDb: number | null; workDb: number | null; two: number | null; notes: string[]; mark?: { outcome: Outcome; at: number };
 };
-export type ReachReply = { listAt: number; stale: boolean; radiusKm: number; total: number; assumed: string[]; skipped: Skipped; missingTerrain: boolean; items: ReachItem[] };
+export type ReachReply = { listAt: number; stale: boolean; radiusKm: number; total: number; assumed: string[]; skipped: Skipped; missingTerrain: boolean; items: ReachItem[]; score: Score | null };
 export type ReachDetail = { item: ReachItem; assumed: string[]; profile: null | { km: number[]; groundM: number[]; lineM: number[]; clearM: number[]; obstacle: { km: number; aboveM: number } | null } };
 export const WORDS: Record<Word, string> = { should: 'Should reach', may: 'May reach', unlikely: 'Unlikely', none: 'Not calculated' };
 /** A chance in words, because the number is an estimate. */

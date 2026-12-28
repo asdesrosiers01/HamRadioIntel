@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { WORDS, bandOfReach, inTen, type ReachDetail, type ReachItem, type ReachReply, type Word } from '../../../shared/reach.ts';
+import { OUTCOME_WORDS, WORDS, bandOfReach, inTen, type Outcome, type ReachDetail, type ReachItem, type ReachReply, type Word } from '../../../shared/reach.ts';
 import { Seg } from '../../panels/Conditions.tsx';
-import { useApi } from '../../store.ts';
+import { send, toast, useApi } from '../../store.ts';
 
 const KEY = 'hri-reach';
 const COLOR: Record<Word, string> = { should: '#4fd66b', may: '#f2b84b', unlikely: '#9aa4ae', none: '#6b7580' };
@@ -15,6 +15,7 @@ export function Reach() {
   const [all, setAll] = useState(false);
   const r = useApi<ReachReply>(on ? 'reach' : null);
   const d = r.data;
+  const mark = (id: string, outcome: Outcome | null) => send('reach/' + encodeURIComponent(id) + '/mark', 'POST', { outcome }).then(r.reload, (e) => toast(e.message));
   const items = d?.items.filter((x) => band === 'All' || bandOfReach(x.outMhz) === (band === '2 m' ? '2m' : '70cm')) ?? [];
   const shown = all ? items : items.slice(0, 25);
   const s = d?.skipped;
@@ -29,9 +30,10 @@ export function Reach() {
       : !d ? <p className="dim" role="status">Reading terrain. The first time can take a minute or more.</p> : <>
       {d.stale ? <p className="note">The repeater list could not be refreshed. It is from {new Date(d.listAt).toLocaleDateString()}.</p> : null}
       {d.missingTerrain ? <p className="note">Some terrain could not be downloaded, so some repeaters are not calculated. It is tried again in 10 minutes.</p> : null}
-      {items.length ? <ul className="passes">{shown.map((x) => <Row key={x.id} x={x} open={open === x.id} toggle={() => setOpen(open === x.id ? null : x.id)} />)}</ul> : <p className="dim">No repeaters listed within {d.radiusKm} km. You can change the distance under Setup, Repeater reach.</p>}
+      {items.length ? <ul className="passes">{shown.map((x) => <Row key={x.id} x={x} open={open === x.id} toggle={() => setOpen(open === x.id ? null : x.id)} mark={(o) => mark(x.id, o)} />)}</ul> : <p className="dim">No repeaters listed within {d.radiusKm} km. You can change the distance under Setup, Repeater reach.</p>}
       {items.length > shown.length ? <button type="button" onClick={() => setAll(true)}>Show all {items.length}</button> : null}
       {d.total > d.items.length ? <p className="dim">Only the nearest {d.items.length} of {d.total} are worked out.</p> : null}
+      {d.score ? <p>{d.score.marked < 10 ? d.score.marked + ' marked. After 10 you will see here how well the estimates did.' : [d.score.shouldTotal ? 'Of ' + d.score.shouldTotal + ' you marked that were rated Should reach, you worked ' + d.score.shouldWorked + '.' : '', d.score.unlikelyTotal ? 'Of ' + d.score.unlikelyTotal + ' rated Unlikely, you worked ' + d.score.unlikelyWorked + '.' : ''].join(' ')}</p> : null}
       <p className="dim">{d.assumed.join(' ')}</p>
       {left.length ? <p className="dim">Left out: {left.join(', ')}.</p> : null}
       <p className="dim">Estimates from terrain and typical repeater equipment, not compared with contacts on the air. Trees, buildings and wrong listings can change the result. Not for emergency planning. List: hearham.com. Terrain: Mapzen/Tilezen, USGS and others.</p>
@@ -39,13 +41,16 @@ export function Reach() {
   </section>;
 }
 
-function Row({ x, open, toggle }: { x: ReachItem; open: boolean; toggle: () => void }) {
+function Row({ x, open, toggle, mark }: { x: ReachItem; open: boolean; toggle: () => void; mark: (o: Outcome | null) => void }) {
   const split = x.inMhz > x.outMhz ? '+' : '-';
   return <li>
-    <div><span><b>{x.call}</b> <span className="num">{x.outMhz.toFixed(4).replace(/0$/, '')} {split}</span>{x.tone ? (/^\d/.test(x.tone) ? ' tone ' : ' ') + x.tone : ''}</span><b style={{ color: COLOR[x.listedUp ? x.result : 'none'] }}>{x.listedUp ? WORDS[x.result] : 'Listed as off the air'}</b></div>
+    <div><span><b>{x.call}</b> <span className="num">{x.outMhz.toFixed(4).replace(/0$/, '')} {split}</span>{x.tone ? (/^\d/.test(x.tone) ? ' tone ' : ' ') + x.tone : ''}</span><b style={{ color: x.mark ? 'var(--ink)' : COLOR[x.listedUp ? x.result : 'none'] }}>{x.mark ? OUTCOME_WORDS[x.mark.outcome] : x.listedUp ? WORDS[x.result] : 'Listed as off the air'}</b></div>
     <div className="dim">{[x.mode, x.city, Math.round(x.km) + ' km ' + wind(x.bearing)].filter(Boolean).join(', ')}</div>
-    <div className="dim">{[x.listedUp ? '' : 'If it is on: ' + WORDS[x.result].toLowerCase() + '.', x.reason, ...x.notes.filter((n) => n !== x.reason)].filter(Boolean).join(' ')}</div>
-    {x.two === null ? null : <button type="button" aria-expanded={open} onClick={toggle}>{open ? 'Hide the path' : 'Show the path'}</button>}
+    <div className="dim">{[x.mark && x.listedUp ? 'Estimate: ' + WORDS[x.result].toLowerCase() + '.' : '', x.listedUp ? '' : 'If it is on: ' + WORDS[x.result].toLowerCase() + '.', x.reason, ...x.notes.filter((n) => n !== x.reason)].filter(Boolean).join(' ')}</div>
+    <div className="buttons">
+      {x.two === null ? null : <button type="button" aria-expanded={open} onClick={toggle}>{open ? 'Hide the path' : 'Show the path'}</button>}
+      <select aria-label={'What you found with ' + x.call + ' ' + x.outMhz.toFixed(3)} value={x.mark?.outcome ?? ''} onChange={(e) => mark((e.target.value || null) as Outcome | null)}><option value="">Not tried</option><option value="worked">I worked it</option><option value="heard">I only heard it</option><option value="no">I could not reach it</option></select>
+    </div>
     {open ? <Path id={x.id} /> : null}
   </li>;
 }
