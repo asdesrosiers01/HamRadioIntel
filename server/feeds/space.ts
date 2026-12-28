@@ -126,5 +126,5 @@ export const ionosphere = () => memo('iono', 300, async (): Promise<Ionosphere &
   // Effective sunspot number from the solar flux (standard quadratic fit), which tracks the ionosphere better than daily counts.
   const fromFlux = s.sfi ? Math.max(0, 1.61 * (s.sfi - 67) - 0.0013 * (s.sfi - 67) ** 2) : null;
   // With every source down, a middling sun and a quiet field are assumed. basis tells callers so.
-  return { time: Date.now(), ssn: Math.min(200, fromFlux ?? s.ssn ?? 50), kp: s.kp ?? 2, soundings: snd, drap: d, basis: { solarAt: s.solarAt, soundings: snd.length } };
+  return { time: Date.now(), ssn: Math.min(200, fromFlux ?? s.ssn ?? 50), kp: s.kp ?? 2, kpHistory: s.kpHistory.slice(-16).map((k) => k.kp), soundings: snd, drap: d, basis: { solarAt: s.solarAt, soundings: snd.length } };
 });

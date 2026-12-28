@@ -98,19 +98,26 @@ These links are tested only against simulated radios and programs. Reports from 
 
 ## How far to trust it
 
-**HF predictions are estimates.** The model combines live ionosondes, solar and geomagnetic data, and your antenna's height, slope and direction. It was tuned on half of one day of WSPR reports around one North American location, then checked against the other half:
+**HF predictions are estimates.** The model combines live ionosondes, solar and geomagnetic data, and your antenna's height, slope and direction. It was tuned on 13 days of WSPR reports from eight world regions, then scored once on 7 other days it had never seen (321,192 paths, no live ionosonde data):
 
-| Band | Real paths it predicted | Skill (0 = chance, 1 = perfect) |
-|---|---|---|
-| 160m | 42% (only 33 paths) | 0.24 |
-| 80m | 72% | 0.56 |
-| 40m | 63% | 0.36 |
-| 30m | 51% | 0.32 |
-| 20m | 67% | 0.30 |
-| 17m | 49% | 0.29 |
-| 15m | 34% | 0.20 |
+| Band | Real paths it predicted | Skill before | Skill now (0 = chance, 1 = perfect) |
+|---|---|---|---|
+| 160m | 76% | 0.52 | 0.53 |
+| 80m | 84% | 0.49 | 0.48 |
+| 60m | 83% | 0.50 | 0.49 |
+| 40m | 74% | 0.39 | 0.39 |
+| 30m | 70% | 0.37 | 0.38 |
+| 20m | 59% | 0.28 | 0.30 |
+| 17m | 46% | 0.27 | 0.29 |
+| 15m | 43% | 0.24 | 0.29 |
+| 12m | 35% | 0.19 | 0.25 |
+| 10m | 30% | 0.13 | 0.24 |
 
-There were too few reports to score the other bands that day. In separate one-hour checks, 12m and 10m did no better than chance. **Conditions** shows a live score for your own area, and `node scripts/calibrate.ts` repeats the full test there.
+The average gain is small but real: 0.026, with a 95% range of 0.012 to 0.039. Most of it is on 15, 12 and 10 m. The model now misses more real openings there, but raises far fewer false alarms. Paths from Africa, East Asia and Oceania did not improve. 6 m scored worse, so it keeps the earlier model.
+
+**The percentages run high.** In a separate 5-day check, when the model gave about 98%, 43% of listening WSPR stations actually copied the signal. Use them to compare bands and times, not as true odds.
+
+**Conditions** shows a live score for your own area, and `node scripts/calibrate.ts` repeats the full test there.
 
 Other limits:
 

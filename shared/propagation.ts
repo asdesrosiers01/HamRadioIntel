@@ -3,10 +3,11 @@
 // Method: a simple climatology gives foF2 everywhere; live KC2G/GIRO ionosonde readings pull it
 // towards what is being measured now. Each path is then tried with several hop counts, using
 // ITU-R P.533-style terms: spherical hop geometry, D-layer absorption, above-the-MUF loss, ground
-// reflections and P.372 man-made noise. It is an estimate, not VOACAP: no sporadic E, no
-// atmospheric (lightning) noise and no per-hour statistical tables. The app scores it against real
-// WSPR reports so you can see how far to trust it.
+// reflections and P.372 man-made noise. Sporadic E is a seasonal average, not a forecast. It is an
+// estimate, not VOACAP: no atmospheric (lightning) noise and no per-hour statistical tables. The app
+// scores it against real WSPR reports so you can see how far to trust it.
 import { D, EARTH_KM, altitudeDeg, clamp, destination, distanceKm, bearingDeg, geomagneticLat, subsolar, type LatLon } from './geo.ts';
+import { sixMetrePath } from './six-metres.ts';
 import type { Antenna, Grid } from './types.ts';
 
 export type Sounding = LatLon & { name: string; time: number; fof2: number; md: number; mufd: number; confidence: number };
@@ -14,6 +15,8 @@ export type Ionosphere = {
   time: number;
   ssn: number;
   kp: number;
+  /** Finished 3-hour Kp values, oldest first. The F2 layer answers to the last day or so, not just to now. */
+  kpHistory?: number[];
   soundings: Sounding[];
   /** NOAA D-RAP: highest frequency (MHz) suffering 1 dB of flare or proton absorption. */
   drap?: Grid | null;
@@ -21,39 +24,79 @@ export type Ionosphere = {
   basis?: { solarAt: number | null; soundings: number };
 };
 
-/** Set by scripts/calibrate.ts against a day of WSPR reports; see the README. */
-export const TUNING = { auroraDb: 3, excessDb: 6, nightF2: 2.2, noonF2: 7, hopLossDb: 4 };
+/** Fitted to WSPR reports from 13 days and eight world regions; see the README. */
+export const TUNING = { auroraDb: 3, excessDb: 4, nightF2: 2.5, noonF2: 6.8, hopLossDb: 4 };
 
-export function modelFoF2(p: LatLon, t: number, ssn: number): number {
+let sunAt = NaN;
+let sunNow: LatLon = { lat: 0, lon: 0 };
+const sun = (t: number) => (t === sunAt ? sunNow : ((sunAt = t), (sunNow = subsolar(t))));
+/** Near +1 in local midsummer, -1 in local midwinter, 0 at the equator. */
+const summer = (p: LatLon, t: number) => (sun(t).lat / 23.44) * Math.tanh(p.lat / 20);
+
+/** The ap index (linear) for Kp in thirds, 0 to 9. */
+const AP = [0, 2, 3, 4, 5, 6, 7, 9, 12, 15, 18, 22, 27, 32, 39, 48, 56, 67, 80, 94, 111, 132, 154, 179, 207, 236, 300, 400];
+/** Recent geomagnetic storminess, 0 (quiet) towards 1, remembered for about 12 hours. */
+export function stormIndex(iono: Pick<Ionosphere, 'kp' | 'kpHistory'>): number {
+  const h = iono.kpHistory?.length ? iono.kpHistory : [iono.kp];
+  let s = 0;
+  let w = 0;
+  for (let i = h.length - 1, k = 1; i >= 0; i--, k *= Math.exp(-3 / 12)) {
+    s += k * AP[clamp(Math.round(h[i] * 3), 0, 27)];
+    w += k;
+  }
+  const x = Math.max(0, s / w - 7);
+  return x / (x + 60);
+}
+
+/** M(3000)F2: how much further than straight up the F2 layer can bend a signal. Lower at night, in summer and with an active sun. */
+export function modelM3000(p: LatLon, t: number, ssn: number): number {
+  const day = 1 / (1 + Math.exp(-(altitudeDeg(p, sun(t)) + 4) / 7));
+  return 3.1 - (0.3 * (ssn - 60)) / 100 - 0.15 * (1 - day) - 0.25 * day * summer(p, t);
+}
+
+/** Sporadic E on a good day (foEs, MHz): strongest in local summer, before noon and near sunset, weak at high latitudes. */
+export function modelFoEs(p: LatLon, t: number): number {
+  const s = summer(p, t);
+  const hour = (((t / 3600000 + p.lon / 15) % 24) + 24) % 24;
+  const belt = 1 / (1 + Math.exp((Math.abs(geomagneticLat(p)) - 58) / 4));
+  const daily = 0.6 * Math.cos((hour - 13.5) * 15 * D) + 0.4 * Math.cos((hour - 8.5) * 30 * D);
+  return Math.max(1, 2.6 + belt * (3.8 * Math.max(0, s) + 2.5 * daily * (0.5 + 0.5 * s)));
+}
+/** One sporadic-E reflection, dB, after ITU-R P.534. ratio is the frequency over foEs. */
+const esLoss = (km: number, ratio: number) =>
+  (40 / (1 + km / 130 + (km / 250) ** 2) + 0.2 * (km / 2600) ** 2) * ratio * ratio + Math.exp((km - 1660) / 280);
+
+/** storm comes from stormIndex: storms thin the F2 layer away from the equator, most of all in summer. */
+export function modelFoF2(p: LatLon, t: number, ssn: number, storm = 0): number {
   // The F2 peak lags the sun by roughly an hour.
-  const alt = altitudeDeg(p, subsolar(t - 3600000));
+  const alt = altitudeDeg(p, sun(t - 3600000));
   const day = 1 / (1 + Math.exp(-(alt + 4) / 7));
   const strength = 0.55 + 0.45 * Math.max(0, Math.sin(alt * D)) ** 0.5;
   const gm = Math.abs(geomagneticLat(p));
-  const anomaly = 1 + 0.35 * Math.exp(-(((gm - 15) / 12) ** 2));
+  const anomaly = 1 + 0.6 * Math.exp(-(((gm - 15) / 12) ** 2));
   const night = (TUNING.nightF2 + 0.017 * ssn) * (1 + 0.4 * Math.exp(-((gm / 25) ** 2)));
-  const noon = (TUNING.noonF2 + 0.042 * ssn) * strength * anomaly;
-  return Math.max(night, night + (noon - night) * day);
+  const noon = (TUNING.noonF2 + 0.042 * ssn) * strength * anomaly * (1 - (0.15 + (0.1 * ssn) / 100) * summer(p, t));
+  const drop = (0.6 * storm * (0.5 + 0.5 * summer(p, t))) / (1 + Math.exp((45 - gm) / 6));
+  return Math.max(night, night + (noon - night) * day) * Math.exp(-drop);
 }
 
 /** Climatology scaled by nearby measurements (Gaussian weight, 1800 km). */
 export function ionoAt(p: LatLon, iono: Ionosphere, t = iono.time): { fof2: number; m3000: number } {
+  const storm = stormIndex(iono);
   let w = 0.35;
   let ratio = 0;
-  let mw = 0.35;
-  let m = 0.35 * 3.05;
+  let m = 0;
   for (const s of iono.soundings) {
     const d = distanceKm(p, s);
     if (d > 5500) continue;
     const k = Math.exp(-((d / 1800) ** 2)) * s.confidence;
     w += k;
-    ratio += k * Math.log(s.fof2 / modelFoF2(s, s.time, iono.ssn));
-    mw += k;
-    m += k * s.md;
+    ratio += k * Math.log(s.fof2 / modelFoF2(s, s.time, iono.ssn, storm));
+    m += k * (s.md - modelM3000(s, s.time, iono.ssn));
   }
   // Measurements say less and less about later hours.
   const fade = Math.exp(-Math.abs(t - iono.time) / (8 * 3600000));
-  return { fof2: modelFoF2(p, t, iono.ssn) * Math.exp((ratio / w) * fade), m3000: clamp(m / mw, 2.4, 4) };
+  return { fof2: modelFoF2(p, t, iono.ssn, storm) * Math.exp((ratio / w) * fade), m3000: clamp(modelM3000(p, t, iono.ssn) + (m / w) * fade, 2.4, 4) };
 }
 
 /** Elevation angle and slant length for one hop reflecting at height h. */
@@ -76,7 +119,7 @@ export function hopMuf(fof2: number, m3000: number, km: number): number {
 }
 
 export function foE(p: LatLon, t: number, ssn: number): number {
-  const c = Math.sin(altitudeDeg(p, subsolar(t)) * D);
+  const c = Math.sin(altitudeDeg(p, sun(t)) * D);
   return Math.max(0.5, 0.9 * ((180 + 1.44 * ssn) * Math.max(0, c)) ** 0.25);
 }
 
@@ -125,8 +168,16 @@ export type PathInput = {
   cache?: Map<string, { fof2: number; m3000: number }>;
 };
 
+/** A horizontal antenna near the ground hears less noise as well as less signal; half of the theoretical drop fits best. dB. */
+function lowAntennaNoise(a: Antenna, mhz: number): number {
+  if (a.type === 'vertical' || a.type === 'collinear') return 0;
+  const x = ((4 * Math.PI * mhz) / 299.79) * ((a.heightM + (a.endHeightM ?? a.heightM)) / 2);
+  return x > 0 ? 5 * Math.log10((1.7225 - (1.7 * Math.sin(x)) / x) / 1.7225) : 0;
+}
+
 /** Best sky-wave mode between two points. snr is in 2500 Hz, the usual WSPR/FT8 reference. */
 export function predictPath(o: PathInput): PathResult {
+  if (o.mhz > 30) return sixMetrePath(o);
   const { tx, rx, mhz, iono } = o;
   const t = o.time ?? iono.time;
   const km = Math.max(distanceKm(tx, rx), 30);
@@ -140,10 +191,12 @@ export function predictPath(o: PathInput): PathResult {
     return { p, ...v };
   };
   const pt = 30 + 10 * Math.log10(o.powerW);
-  const noise = noiseDbm(mhz, o.noise);
+  // How far below 7 MHz, 0 to 1: the lowest bands lose less at each hop and more elsewhere.
+  const low = Math.max(0, 1 - mhz / 7);
+  const noise = noiseDbm(mhz, o.noise) + (o.rxAnt ? lowAntennaNoise(o.rxAnt, mhz) : 0);
   let best: PathResult = { snr: -200, muf: 0, hops: 0, mode: '-', elev: 0, km };
 
-  const tryMode = (layer: 'F2' | 'E', n: number) => {
+  const tryMode = (layer: 'F2' | 'E' | 'Es', n: number) => {
     const h = layer === 'F2' ? F2_H : E_H;
     const d = km / n;
     const g = hop(d, h);
@@ -151,21 +204,27 @@ export function predictPath(o: PathInput): PathResult {
     let muf = Infinity;
     let absorb = 0;
     let screened = 0;
+    let es = 0;
     const secD = 1 / Math.sqrt(1 - ((EARTH_KM * Math.cos(g.elev * D)) / (EARTH_KM + E_H)) ** 2);
     for (let i = 0; i < n; i++) {
       const c = at(d * (i + 0.5));
-      const e = foE(c.p, t, iono.ssn);
-      const eMuf = e * hop(Math.min(d, 2200), E_H).secPhi;
-      muf = Math.min(muf, layer === 'F2' ? hopMuf(c.fof2, c.m3000, d) : eMuf);
+      const eBend = () => hop(Math.min(d, 2200), E_H).secPhi;
+      if (layer === 'Es') {
+        const f = modelFoEs(c.p, t);
+        es += esLoss(d, mhz / f);
+        muf = Math.min(muf, f * eBend());
+      } else if (layer === 'E') muf = Math.min(muf, foE(c.p, t, iono.ssn) * eBend());
+      // Only the first and last hop limit a long path: in between, signals often travel along the layer.
+      else if (i === 0 || i === n - 1) muf = Math.min(muf, hopMuf(c.fof2, c.m3000, d));
       // Two D-layer crossings per hop, one each side of the reflection.
       for (const frac of [0.12, 0.88]) {
         const q = destination(tx, az, d * (i + frac));
         const fe = foE(q, t, iono.ssn);
         const index = Math.max(0, -0.04 + Math.exp(-2.937 + 0.8445 * fe));
-        absorb += (0.5 * 677.2 * index * secD) / ((mhz + 1.3) ** 1.98 + 10.2);
+        absorb += (0.6 * 677.2 * index * secD) / ((mhz + 1.3) ** 1.98 + 10.2);
         const haf = iono.drap ? gridValue(iono.drap, q.lat, q.lon) : 0;
         if (haf) absorb += 0.5 * (haf / mhz) ** 1.5 * secD;
-        const edge = 67 - 2 * iono.kp;
+        const edge = 70 - 2 * iono.kp;
         absorb += (((1 + iono.kp) * TUNING.auroraDb) / mhz) * 0.5 * Math.exp(-(((Math.abs(geomagneticLat(q)) - edge) / 5) ** 2));
         // The E layer blocks low-angle rays before they reach F2.
         if (layer === 'F2' && mhz < fe * secD * 0.95) screened += 4;
@@ -173,10 +232,10 @@ export function predictPath(o: PathInput): PathResult {
     }
     const over = mhz / muf;
     // Day-to-day spread: signals weaken approaching the MUF and fade quickly beyond it.
-    const above = over <= 0.9 ? 0 : over <= 1 ? 20 * (over - 0.9) : 2 + Math.min(62, 36 * Math.sqrt(over - 1));
+    const above = layer === 'Es' ? es : over <= 0.9 ? 0 : over <= 1 ? 20 * (over - 0.9) : 2 + Math.min(62, 80 * (over - 1) ** 0.4);
     const fspl = 32.45 + 20 * Math.log10(mhz) + 20 * Math.log10(g.slant * n);
     const snr = pt + antennaGain(o.txAnt ?? null, mhz, g.elev, az) + antennaGain(o.rxAnt ?? null, mhz, g.elev, back) -
-      fspl - absorb - above - screened - TUNING.hopLossDb * (n - 1) - TUNING.excessDb - noise;
+      fspl - absorb - above - screened - (TUNING.hopLossDb - 2 * low) * Math.min(n - 1, 2) - 4 * Math.max(0, n - 3) - TUNING.excessDb - 4 * low - noise;
     if (snr > best.snr) best = { snr, muf, hops: n, mode: n + layer, elev: g.elev, km };
   };
 
@@ -184,6 +243,7 @@ export function predictPath(o: PathInput): PathResult {
   for (let n = nF; n <= nF + 3; n++) tryMode('F2', n);
   const nE = Math.max(1, Math.ceil(km / 2000));
   if (nE <= 2) for (let n = nE; n <= nE + 1; n++) tryMode('E', n);
+  if (mhz > 10 && nE <= 2) tryMode('Es', nE);
   return best;
 }
 
