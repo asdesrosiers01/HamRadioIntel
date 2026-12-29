@@ -2,7 +2,7 @@
 // fetch answers from a list of fixtures, and any socket to another computer throws. Loopback works.
 //   HRI_TEST_FIXTURES  JSON file: [{ match, status?, type?, headers?, body?, bodyBase64? }]. The first whose
 //                      match is part of the address answers. body may be text or data. Read again on each
-//                      request, so a test can change it. "down": true makes the request fail.
+//                      request, so a test can change it. "down": true makes the request fail, and "delayMs" makes it slow.
 //   HRI_TEST_REQUESTS  file that receives every address asked for, one per line. Blocked sockets are
 //                      written as "BLOCKED host:port".
 import dgram from 'node:dgram';
@@ -11,7 +11,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
 
-type Fixture = { match: string; status?: number; type?: string; headers?: Record<string, string>; body?: unknown; bodyBase64?: string; down?: boolean };
+type Fixture = { match: string; status?: number; type?: string; headers?: Record<string, string>; body?: unknown; bodyBase64?: string; down?: boolean; delayMs?: number };
 const local = (h: string) => /^(localhost|127(\.\d+){3}|\[?::1\]?|\[?::ffff:127(\.\d+){3}\]?)$/i.test(h);
 const note = (line: string) => { if (process.env.HRI_TEST_REQUESTS) appendFileSync(process.env.HRI_TEST_REQUESTS, line + '\n'); };
 const refuse = (host: string, port?: unknown): never => {
@@ -27,6 +27,7 @@ globalThis.fetch = async (input: any, init?: RequestInit) => {
   init?.signal?.throwIfAborted();
   const list: Fixture[] = process.env.HRI_TEST_FIXTURES ? JSON.parse(readFileSync(process.env.HRI_TEST_FIXTURES, 'utf8')) : [];
   const f = list.find((x) => url.includes(x.match));
+  if (f?.delayMs) await new Promise((r) => setTimeout(r, f.delayMs));
   if (!f || f.down) throw new TypeError('fetch failed: ' + (f ? 'down' : 'no fixture'));
   const status = f.status ?? 200;
   const data = f.bodyBase64 !== undefined ? Buffer.from(f.bodyBase64, 'base64') : typeof f.body === 'string' ? f.body : f.body === undefined ? '' : JSON.stringify(f.body);

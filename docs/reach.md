@@ -30,7 +30,7 @@ Under **Setup**, **Building beside your VHF antenna**, enter its direction, dist
 - Noise above 250 MHz is left out, so 70 cm reads slightly high in noisy places. Land below sea level is taken as sea level.
 - It covers ordinary conditions. Tropospheric openings carry signals much further.
 - A repeater you should reach can still be off the air, private or need another tone.
-- Not for emergency planning.
+- The [emergency view](emergency.md) shows the same estimates. Listen before you rely on a repeater.
 
 ## What is sent
 The terrain server (AWS) is asked for a fixed block of map squares around the one you are in, about 15 km wide. The set is the same for every station in that square. hearham.com is asked for its whole list, once a day.

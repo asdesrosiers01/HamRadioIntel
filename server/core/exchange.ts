@@ -1,5 +1,7 @@
 // The one place where features share things, so that they never import each other.
 import { EventEmitter } from 'node:events';
+import type { NetLine } from '../../shared/emergency.ts';
+import type { ReachReply } from '../../shared/reach.ts';
 
 /**
  * 'log'     the logbook changed: { added, updated, total }
@@ -28,7 +30,17 @@ export type BalloonFix = {
  */
 export type BalloonReport = { state: 'ok' | 'unknown' | 'off'; reason: string; fixes: BalloonFix[] };
 /** Functions that one feature provides and another reads. The provider replaces the default when its module loads. */
-export const exchange: { aprsBalloons: () => BalloonReport } = { aprsBalloons: () => ({ state: 'off', reason: 'APRS is not available', fixes: [] }) };
+export const exchange: {
+  aprsBalloons: () => BalloonReport;
+  /** The user's nets from now to 24 hours on, and those that meet only when activated. Throws if the list cannot be read. */
+  nets: (now: number) => Promise<NetLine[]>;
+  /** Repeaters near the station with an estimate for each. */
+  reach: () => Promise<ReachReply>;
+} = {
+  aprsBalloons: () => ({ state: 'off', reason: 'APRS is not available', fixes: [] }),
+  nets: async () => [],
+  reach: async () => { throw new Error('The repeater list is not available'); },
+};
 
 let pages = 0;
 let last = 0;

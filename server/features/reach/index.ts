@@ -1,5 +1,6 @@
 import { HttpError, type ServerFeature } from '../../core/feature.ts';
 import { isConfigured, section, station } from '../../config.ts';
+import { exchange } from '../../core/exchange.ts';
 import { repeaterList } from '../../feeds/world.ts';
 import { bearingDeg, distanceKm } from '../../../shared/geo.ts';
 import { REPEATER, bandOfReach, bothWays, cleanList, coversBand, freeSpace, limitOf, margins, surroundingsLoss, terrainLoss, wordFor, type Listing, type MyGear, type Profile, type Outcome, type ReachDetail, type ReachItem, type ReachReply } from '../../../shared/reach.ts';
@@ -131,6 +132,8 @@ async function mark(id: string, body: any): Promise<ReachReply> {
   await setMark(item, body.outcome as Outcome | null, me);
   return (await reach()).reply;
 }
+
+exchange.reach = async () => (await reach()).reply;
 
 export const feature: ServerFeature = {
   id: 'reach', sections: ['reach', 'reach-building'],

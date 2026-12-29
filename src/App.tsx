@@ -5,6 +5,7 @@ import { MapView } from './map/MapView.tsx';
 import { flyTo, getMap } from './map/current.ts';
 import { GROUPS, LAYERS } from './map/layers.ts';
 import { Gate } from './features/access/Gate.tsx';
+import { EmergencyHost } from './features/emergency/Host.tsx';
 import type { SlotId } from './features/types.ts';
 import { startNotify } from './notify.ts';
 import { closeToast, connectLive, disconnectLive, getState, loadConfig, setState, useApi, useNow, useStore, type State } from './store.ts';
@@ -30,7 +31,7 @@ function Page() {
     return () => { shown = false; stopNotify(); disconnectLive(); };
   }, []);
   if (error) return <p className="boot err">{error}</p>;
-  return station ? <Main /> : <p className="boot">Loading station…</p>;
+  return station ? <><Main /><Boundary name="The emergency view"><EmergencyHost /></Boundary></> : <p className="boot">Loading station…</p>;
 }
 
 function Main() {

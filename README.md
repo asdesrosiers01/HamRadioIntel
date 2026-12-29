@@ -56,6 +56,7 @@ The side panel has seven tabs:
 | [Lightning, smoke and fire](docs/hazards.md) | What the layers and the alert can and cannot tell you |
 | [Nets](docs/nets.md) | Your net list, reminders and the spotter outlook |
 | [Keyboard, screen reader and colour](docs/accessibility.md) | What was checked, and what does not work |
+| [Emergency view](docs/emergency.md) | Weather, nets, repeaters, simplex range and a printable radio plan on one screen |
 | [Repeater reach](docs/reach.md) | Which 2 m and 70 cm repeaters you can probably use |
 | [Moon and meteors](docs/astro.md) | Moonbounce windows and meteor showers |
 | [Password login](docs/access.md) | Needed before any other device can open the map |
@@ -137,6 +138,7 @@ Other limits:
 - **Lightning, smoke and heat spots** are late or forecast, and can miss things. "Could not be checked" does not mean "none".
 - **Balloons** depend on volunteer receivers. The SondeHub reader has never been tried on the real service.
 - **Needed DX** uses a country list from January 2025, so newer callsigns can be missing or wrong.
+- **Simplex range** in the emergency view is a terrain estimate, never compared with measured signals.
 - **Nets** are shown by your schedule. The program cannot know whether a net is on the air.
 - **Moon and meteor** results have not been compared with contacts on the air.
 
@@ -145,18 +147,18 @@ Do not use this program for navigation or to protect life or property.
 ## Privacy and security
 
 - Without a password, the server answers only to a browser on the same computer, and not to pages of other websites. To open it to other devices, first run `npm run set-password`, then follow the [Tailscale guide](docs/tailscale.md). Those steps are untested. Never open the program to the Internet. The login has had no independent security review.
-- Your settings, logbook, nets, alerts, login data and cached data stay in `config/station.local.json` and `data/`. No callsign from your log is sent anywhere.
+- Your settings, logbook, nets, radio plan, alerts, login data and cached data stay in `config/station.local.json` and `data/`. No callsign from your log is sent anywhere.
 
 What other services receive, besides your network address:
 
 | Service | Receives |
 |---|---|
-| Weather services, and NOAA for the lightning alert | Your location rounded to about 10 km. The National Weather Service uses it to find your forecast zone and office. Rounding can pick a neighbouring zone; correct it under **Setup**, **Severe weather**. |
+| Weather services, and NOAA for the lightning alert | Your location rounded to about 10 km. The National Weather Service uses it to find your forecast zone and office. The emergency view also sends your zones. Rounding can pick a neighbouring zone; correct it under **Setup**, **Severe weather**. |
 | Spotting services | Your callsign and grid square |
 | WSPR.live, for the path planner if you turn on its reports | The areas around your 4-character grid square and around the place you choose |
 | Map, font, lightning and smoke image servers | The area you are viewing, straight from your browser, and the address of this page. Over Tailscale that is the full name of the computer and your tailnet |
-| AWS Terrain Tiles, for VHF/UHF coverage | The map squares around your station, each roughly 60 km wide |
-| AWS Terrain Tiles, for repeater reach | A fixed block of squares around yours, each roughly 15 km wide |
+| AWS Terrain Tiles, for VHF/UHF coverage and simplex range | The map squares around your station, each roughly 60 km wide |
+| AWS Terrain Tiles, for repeater reach and the emergency view | A fixed block of squares around yours, each roughly 15 km wide |
 | adsb.lol and OpenSky, for aircraft | The middle of the map you are viewing, rounded to 1 degree |
 | Open-Meteo, for air quality | Points around the middle of the map you are viewing |
 | APRS-IS, only if you turn it on | Your callsign, your location rounded to 0.1 degree, and a distance, as plain text |

@@ -31,7 +31,7 @@ export const STATION = {
   antennas: [{ id: 'wire', name: 'Test wire', type: 'wire', use: 'hf', heightM: 10, gainDbi: 2, lossDb: 1 }],
   notify: { satellites: [], minElevation: 15, leadMinutes: 10 },
 };
-export type Fixture = { match: string; status?: number; type?: string; headers?: Record<string, string>; body?: unknown; bodyBase64?: string; down?: boolean };
+export type Fixture = { match: string; status?: number; type?: string; headers?: Record<string, string>; body?: unknown; bodyBase64?: string; down?: boolean; delayMs?: number };
 export type StartOptions = {
   /** Values by settings section, such as { alerts: { on: false } }. */
   settings?: Record<string, Record<string, unknown>>;

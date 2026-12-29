@@ -53,10 +53,10 @@ export function mobileLoss(mhz: number, km: number, baseM: number, rxM: number, 
 export const coverage = (mhz: number, rxHeight: number) => {
   const s = station();
   const ant = s.antennas.find((a) => a.use === 'vhf');
-  const radio = s.radios.find((r) => /2m|70cm|vhf|uhf|33cm|900/i.test(r.bands) && r.powerW < 100) ?? s.radios[0];
+  const radio = s.radios.find((r) => /(^|[^0-9])2\s*m\b|70\s*cm|vhf|uhf|33\s*cm|900/i.test(r.bands) && r.powerW < 100);
   const hAnt = ant?.heightM ?? 10;
   const gain = (mhz > 300 ? (ant?.gainDbi70cm ?? ant?.gainDbi) : ant?.gainDbi) ?? 2;
-  const power = radio?.powerW ?? 50;
+  const power = (radio ?? s.radios[0])?.powerW ?? 50;
   const loss = ant?.lossDb ?? 2;
   const house = section<BuildingSettings>('reach-building');
   return memo(['cov', mhz, rxHeight, s.lat, s.lon, hAnt, gain, power, loss, JSON.stringify(house)].join(), 86400, async () => {
@@ -109,6 +109,6 @@ export const coverage = (mhz: number, rxHeight: number) => {
       values.push(i > nR ? null : Math.round(polar[(Math.round(bearingDeg(s, p)) % 360) * (nR + 1) + i]));
     }
     const grid: Grid = { lat0, lon0, dLat, dLon, rows: n + 1, cols: n + 1, values };
-    return { grid, groundM: Math.round(ground), antennaM: hAnt, eirpDbm: Math.round(eirp), mhz, building: house.on };
+    return { grid, groundM: Math.round(ground), antennaM: hAnt, eirpDbm: Math.round(eirp), mhz, building: house.on, powerW: power, antennaAssumed: !ant, radioAssumed: !radio };
   });
 };

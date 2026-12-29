@@ -36,7 +36,7 @@ export function Reach() {
       {d.score ? <p>{d.score.marked < 10 ? d.score.marked + ' marked. After 10 you will see here how well the estimates did.' : [d.score.shouldTotal ? 'Of ' + d.score.shouldTotal + ' you marked that were rated Should reach, you worked ' + d.score.shouldWorked + '.' : '', d.score.unlikelyTotal ? 'Of ' + d.score.unlikelyTotal + ' rated Unlikely, you worked ' + d.score.unlikelyWorked + '.' : ''].join(' ')}</p> : null}
       <p className="dim">{d.assumed.join(' ')}</p>
       {left.length ? <p className="dim">Left out: {left.join(', ')}.</p> : null}
-      <p className="dim">Estimates from terrain and typical repeater equipment, not compared with contacts on the air. Trees, buildings and wrong listings can change the result. Not for emergency planning. List: hearham.com. Terrain: Mapzen/Tilezen, USGS and others.</p>
+      <p className="dim">Estimates from terrain and typical repeater equipment, not compared with contacts on the air. Trees, buildings and wrong listings can change the result. Listen before you rely on one. List: hearham.com. Terrain: Mapzen/Tilezen, USGS and others.</p>
     </>}
   </section>;
 }

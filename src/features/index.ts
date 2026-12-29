@@ -11,5 +11,6 @@ import { feature as privileges } from './privileges/index.ts';
 import { feature as access } from './access/index.ts';
 import { feature as planner } from './planner/index.ts';
 import { feature as reach } from './reach/index.ts';
+import { feature as emergency } from './emergency/index.ts';
 
-export const FEATURES: readonly ClientFeature[] = [aprs, balloons, hazards, nets, astro, dxneeded, logging, privileges, access, planner, reach];
+export const FEATURES: readonly ClientFeature[] = [aprs, balloons, hazards, nets, astro, dxneeded, logging, privileges, access, planner, reach, emergency];

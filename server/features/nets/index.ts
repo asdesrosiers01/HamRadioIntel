@@ -3,9 +3,11 @@ import { constants, copyFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Settings } from '../../../shared/features/nets.ts';
 import { channel, onNow, parseNets, sessions, type Net, type NetsReply } from '../../../shared/nets.ts';
+import type { NetLine } from '../../../shared/emergency.ts';
 import { KINDS, type Finding, type Rule } from '../../../shared/notices.ts';
 import { atomicWrite, DATA_DIR, parsePrivate } from '../../cache.ts';
 import { section } from '../../config.ts';
+import { exchange } from '../../core/exchange.ts';
 import { HttpError, type Ctx, type ServerFeature } from '../../core/feature.ts';
 import { outlook, spotterRule } from './spotter.ts';
 
@@ -77,6 +79,15 @@ const netRule: Rule = {
     if (s.problem) return { state: 'unknown', reason: 'Your saved nets could not be used: ' + s.problem };
     return { state: 'ok', findings: reminders(s.nets, section<Settings>('nets').leadMinutes, now) };
   },
+};
+
+exchange.nets = async (now) => {
+  const s = await load();
+  if (s.problem) throw new Error('Your saved nets could not be used: ' + s.problem);
+  return s.nets.flatMap((n): NetLine[] => {
+    const line = { name: n.name, hz: n.mhz === undefined ? null : Math.round(n.mhz * 1e6), mode: n.mode ?? '', tone: n.tone ?? '', repeater: n.repeater ?? '' };
+    return n.rule.kind === 'activated' ? [{ ...line, id: n.id, start: null, end: null }] : sessions(n, now, now + 86400000).map((x) => ({ ...line, id: n.id + ' ' + x.start, ...x }));
+  });
 };
 
 export const feature: ServerFeature = {
