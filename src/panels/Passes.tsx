@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { StationBasics } from '../../shared/types.ts';
 import { ORBITS_MS, closing, compass, loadSats, look, passes, type Pass, type Sat } from '../sats.ts';
-import { saveStation, toast, useApi, useNow, useStore } from '../store.ts';
+import type { StaleList } from '../../shared/ages.ts';
+import { replies, saveStation, toast, useApi, useNow, useStore } from '../store.ts';
+import { Age } from './Age.tsx';
 import { Slot } from './Slot.tsx';
 
 const hm = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -41,11 +43,15 @@ export function Passes({ sats, error, list }: { sats: Sat[]; error: string | nul
   const now = useNow();
   const tx = useApi<Record<string, { d: string; up: number | null; down: number | null; mode: string }[]>>('transmitters');
   const notify = (p: Partial<StationBasics['notify']>) => saveStation({ notify: p }).catch((e) => toast(e.message));
+  // The orbits are read by a shared loader, so their age comes from what was last heard.
+  const late: StaleList = ['sats/amateur', 'sats/stations'].flatMap((k) => { const r = replies.get(k); return r?.at ? [...r.stale, ...(r.failed ? [['', r.at] as [string, number]] : [])] : []; });
+  const orbitsAt = Math.min(...late.map(([, at]) => at));
   const follow = (name: string, on: boolean) => notify({ satellites: on ? [...st.notify.satellites, name] : st.notify.satellites.filter((x) => x !== name) });
   const shown = list.filter((p) => p.end > now);
   return <div className="stack">
     <section>
-      <h2>Satellite passes, next 24 hours</h2>
+      <h2>Satellite passes, next 24 hours <Age late={late} /></h2>
+      {late.length && now - orbitsAt > 7 * 86400000 ? <p className="err">The orbits are {orbitsAt ? 'more than a week old' : 'of unknown age'}. Pass times may be off.</p> : null}
       <div className="two"><Limit label="Lowest peak (°)" value={st.notify.minElevation} max={90} save={(minElevation) => notify({ minElevation })} /><Limit label="Alert before (minutes)" value={st.notify.leadMinutes} max={120} save={(leadMinutes) => notify({ leadMinutes })} /></div>
       {error ? <p className="err">{error}</p> : null}{error && !sats.length ? null : !shown.length ? <p>{sats.length ? 'No passes for the satellites you follow.' : 'Loading orbits…'}</p> : <ul className="passes">{shown.slice(0, 40).map((p) => {
         const up = p.start <= now;

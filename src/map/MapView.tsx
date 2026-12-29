@@ -3,7 +3,8 @@ import { Map as MlMap, NavigationControl, Popup, ScaleControl, setWorkerUrl, typ
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { tuneCheck } from '../features/privileges/TuneButton.tsx';
-import { getState, onLive, setState, subscribe, tuneRig, type LayerStatus, type State } from '../store.ts';
+import { getState, onBack, onLive, replies, setState, subscribe, tuneRig, type LayerStatus, type State } from '../store.ts';
+import { LOCAL, WEB, layerAge } from '../../shared/ages.ts';
 import { setMap } from './current.ts';
 import { IMAGE_FAILED, SLOTS, clickable, statusOf } from './kit.ts';
 import { LAYERS, type LayerDef } from './layers.ts';
@@ -11,7 +12,7 @@ import { LAYERS, type LayerDef } from './layers.ts';
 setWorkerUrl(workerUrl);
 const style: StyleSpecification = {
   version: 8,
-  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  // Without glyphs the labels use the fonts of this device, so they also work offline.
   sources: {
     land: { type: 'geojson', data: '/geo/ne_50m_land.json', attribution: 'Natural Earth' },
     lakes: { type: 'geojson', data: '/geo/ne_50m_lakes.json' },
@@ -30,12 +31,41 @@ const style: StyleSpecification = {
   ],
 };
 
-type Live = { def: LayerDef; handle: ReturnType<LayerDef['make']>; timers: number[]; run: () => void; deafen: () => void };
+type Live = { def: LayerDef; handle: ReturnType<LayerDef['make']>; timers: number[]; run: () => Promise<void>; deafen: () => void };
 class Manager {
   live = new Map<string, Live>();
   map: MlMap;
   constructor(map: MlMap) { this.map = map; }
-  status(id: string, s: LayerStatus) { setState({ status: { ...getState().status, [id]: s } }); }
+  status(id: string, s: LayerStatus) {
+    const { age: _, ...rest } = s;
+    const age = this.age(id);
+    setState({ status: { ...getState().status, [id]: age ? { ...rest, age } : rest } });
+  }
+  /** Works out the age of a layer, and shows or hides what is drawn. */
+  age(id: string): LayerStatus['age'] {
+    if (LOCAL.includes(id)) return undefined;
+    const age = layerAge(id, replies, Date.now());
+    const hidden = !!age?.over && getState().settings.offline?.hideOld !== false;
+    const visibility = hidden ? 'none' : 'visible';
+    for (const l of this.map.getLayersOrder()) {
+      const source = (this.map.getLayer(l) as { source?: string } | undefined)?.source;
+      if ((source === id || source === id + '-trail') && (this.map.getLayoutProperty(l, 'visibility') ?? 'visible') !== visibility) this.map.setLayoutProperty(l, 'visibility', visibility);
+    }
+    return age ? { ...age, hidden } : undefined;
+  }
+  /** Data grows old without any event, and many layers are seldom refreshed. */
+  review() {
+    for (const id of this.live.keys()) {
+      const s = getState().status[id];
+      if (s && JSON.stringify(s.age) !== JSON.stringify(this.age(id))) this.status(id, s);
+    }
+  }
+  /** The program or the Internet can be reached again. Layers without a timer would otherwise stay as they are. */
+  async recover() {
+    for (const s of ['earth', 'streets', ...WEB]) if (this.map.getSource(s)) this.map.refreshTiles(s);
+    const poor = [...this.live.values()].filter((l) => { const s = getState().status[l.def.id]; return s?.age || s?.state === 'error' || s?.state === 'partial'; });
+    await Promise.all([0, 1, 2].map(async () => { for (let l = poor.shift(); l; l = poor.shift()) if (this.live.has(l.def.id)) await l.run(); }));
+  }
   add(def: LayerDef) {
     let handle: Live['handle'];
     // A layer that cannot be built is reported beside its name; the rest of the map goes on.
@@ -86,6 +116,7 @@ class Manager {
     setState({ status: rest });
   }
   sync(s: State, prev: State | null) {
+    if (prev && s.settings.offline !== prev.settings.offline) this.review();
     const moved = !!prev && prev.station !== s.station;
     for (const def of LAYERS) {
       const want = !!s.layers[def.id];
@@ -130,7 +161,7 @@ function popupBody(p: Record<string, any>): HTMLElement {
 export function MapView() {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const map = new MlMap({ container: box.current!, style, center: [getState().station!.lon, 25], zoom: 1.6, attributionControl: { compact: true }, maxPitch: 0 });
+    const map = new MlMap({ container: box.current!, style, center: [getState().station!.lon, 25], zoom: 1.6, attributionControl: { compact: false }, maxPitch: 0 });
     setMap(map);
     map.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
     map.addControl(new ScaleControl({ unit: 'imperial' }), 'bottom-right');
@@ -151,6 +182,9 @@ export function MapView() {
       mgr.sync(s, p);
     };
     map.on('load', () => { map.addImage('plane', planeIcon(), { sdf: true }); apply(); off = subscribe(apply); });
+    const back = () => { void mgr.recover(); };
+    onBack.add(back);
+    const review = window.setInterval(() => mgr.review(), 30000);
     map.on('moveend', () => { for (const l of mgr.live.values()) if (l.def.onMove) l.run(); });
     map.on('error', (e: any) => {
       if (e.sourceId && map.getSource(e.sourceId)?.type === 'raster') mgr.imageFailed(e.sourceId); else console.error(e.error);
@@ -164,7 +198,7 @@ export function MapView() {
     map.on('mousemove', (e) => { map.getCanvas().style.cursor = hits(e.point).length ? 'pointer' : ''; });
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(box.current!);
-    return () => { off(); ro.disconnect(); for (const id of [...mgr.live.keys()]) mgr.drop(id); setMap(null); map.remove(); };
+    return () => { off(); onBack.delete(back); clearInterval(review); ro.disconnect(); for (const id of [...mgr.live.keys()]) mgr.drop(id); setMap(null); map.remove(); };
   }, []);
   return <div ref={box} className="map" />;
 }

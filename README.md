@@ -57,6 +57,7 @@ The side panel has seven tabs:
 | [Nets](docs/nets.md) | Your net list, reminders and the spotter outlook |
 | [Keyboard, screen reader and colour](docs/accessibility.md) | What was checked, and what does not work |
 | [Emergency view](docs/emergency.md) | Weather, nets, repeaters, simplex range and a printable radio plan on one screen |
+| [Offline](docs/offline.md) | What still works without the Internet, and how old data is shown |
 | [Repeater reach](docs/reach.md) | Which 2 m and 70 cm repeaters you can probably use |
 | [Moon and meteors](docs/astro.md) | Moonbounce windows and meteor showers |
 | [Password login](docs/access.md) | Needed before any other device can open the map |

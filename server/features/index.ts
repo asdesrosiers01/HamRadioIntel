@@ -12,5 +12,6 @@ import { feature as access } from './access/index.ts';
 import { feature as planner } from './planner/index.ts';
 import { feature as reach } from './reach/index.ts';
 import { feature as emergency } from './emergency/index.ts';
+import { feature as offline } from './offline/index.ts';
 
-export const FEATURES: readonly ServerFeature[] = [aprs, balloons, hazards, nets, astro, dxneeded, logging, privileges, access, planner, reach, emergency];
+export const FEATURES: readonly ServerFeature[] = [aprs, balloons, hazards, nets, astro, dxneeded, logging, privileges, access, planner, reach, emergency, offline];

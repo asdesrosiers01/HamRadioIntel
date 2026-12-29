@@ -4,6 +4,7 @@ import { SECTIONS } from '../../shared/features/index.ts';
 import type { Rule } from '../../shared/notices.ts';
 import { setLink, type LinkState } from './links.ts';
 import { push } from './live.ts';
+import { STALE_HEADER, collect, staleHeader } from './provenance.ts';
 
 /** Throw this from a route to choose the status. The text is shown to the user. */
 export class HttpError extends Error {
@@ -13,6 +14,7 @@ export class HttpError extends Error {
 type Handler = (req: Request) => unknown;
 /**
  * Paths are under /api/. A route returns plain data, sent as JSON; a string is sent as JSON text already made.
+ * X-HRI-Stale lists the sources of which an old copy was used, each with the time it was fetched.
  * On GET, null or undefined means 404. A thrown Error gives 502 on GET and 400 on POST and PUT.
  */
 export type Routes = { get(path: string, fn: Handler): void; post(path: string, fn: Handler): void; put(path: string, fn: Handler): void };
@@ -45,7 +47,9 @@ export function routesFor(app: Express): Routes {
   const add = (method: 'get' | 'post' | 'put') => (path: string, fn: Handler) => {
     app[method]('/api/' + path, async (req: Request, res: Response) => {
       try {
-        const v = await fn(req);
+        const { value: v, stale } = await collect(() => fn(req));
+        // Always sent. A browser that revalidates its copy would otherwise keep the header of an earlier reply.
+        res.set(STALE_HEADER, staleHeader(stale));
         if (v === null || v === undefined) { if (method === 'get') res.status(404).json({ error: 'Not found' }); else res.json({ ok: true }); }
         else if (typeof v === 'string') res.type('json').send(v);
         else res.json(v);

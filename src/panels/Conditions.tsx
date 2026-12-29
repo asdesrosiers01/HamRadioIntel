@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { HF_BANDS, MODES, type Mode } from '../../shared/bands.ts';
 import { TEST_SKILL, skillWord } from '../../shared/propagation.ts';
 import { setState, useApi, useStore } from '../store.ts';
+import { Age } from './Age.tsx';
 
 const RAMP = ['#0e3d7e', '#1757ac', '#2370cd', '#338ced', '#84b9f3', '#cce3fd'];
 const STEPS = [5, 10, 20, 35, 50, 65];
@@ -37,7 +38,7 @@ export function Conditions() {
   return (
     <div className="stack">
       <section>
-        <div className="row"><h2>HF now</h2><Seg value={mode} options={Object.keys(MODES).filter((m) => m !== 'WSPR')} onChange={(m) => setState({ mode: m as Mode })} label="Mode" /></div>
+        <div className="row"><h2>HF now <Age late={o.late} feed={['NOAA 10.7 cm flux', 'NOAA Kp', 'KC2G / GIRO ionosondes']} /></h2><Seg value={mode} options={Object.keys(MODES).filter((m) => m !== 'WSPR')} onChange={(m) => setState({ mode: m as Mode })} label="Mode" /></div>
         {o.error && !d ? <p className="err">{o.error}</p> : !d ? <p className="dim">Working out paths from your station…</p> : <>
           <p>{best.length ? 'Best bets: ' + best.map((x) => x.r + ' on ' + x.b).join(', ') + '.' : 'No region reaches a 30% chance in this mode right now.'}</p>
           <div className="scroll"><table className="matrix">
@@ -55,7 +56,7 @@ export function Conditions() {
         </>}
       </section>
       <section>
-        <h2>VHF, UHF and 900 MHz</h2>
+        <h2>VHF, UHF and 900 MHz <Age late={[...duct.late, ...aurora.late]} /></h2>
         <dl>
           <dt>Tropospheric bending</dt><dd>{duct.data ? duct.data.summary + (duct.data.here !== null ? ' (' + duct.data.here + ' N/km)' : '') : (duct.error ?? 'Loading…')}</dd>
           <dt>Aurora overhead</dt><dd>{aurora.data ? aurora.data.here + '%' : (aurora.error ?? 'Loading…')}</dd>
@@ -64,7 +65,7 @@ export function Conditions() {
         <p className="dim">Bending affects 2 m, 70 cm and 33 cm alike; the effect grows with frequency. Turn on the ducting layer to see where.</p>
       </section>
       <section>
-        <h2>Sun and geomagnetic field</h2>
+        <h2>Sun and geomagnetic field <Age late={solar.late} /></h2>
         {solar.error && !s ? <p className="err">{solar.error}</p> : !s ? <p className="dim">Loading…</p> : <>
           <div className="tiles">
             <Tile label="Solar flux" value={s.sfi} note="10.7 cm" />

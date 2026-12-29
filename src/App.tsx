@@ -6,14 +6,17 @@ import { flyTo, getMap } from './map/current.ts';
 import { GROUPS, LAYERS } from './map/layers.ts';
 import { Gate } from './features/access/Gate.tsx';
 import { EmergencyHost } from './features/emergency/Host.tsx';
+import { Banner } from './features/offline/Banner.tsx';
 import type { SlotId } from './features/types.ts';
+import { WEB, asOf, oldText } from '../shared/ages.ts';
 import { startNotify } from './notify.ts';
-import { closeToast, connectLive, disconnectLive, getState, loadConfig, setState, useApi, useNow, useStore, type State } from './store.ts';
+import { closeToast, connectLive, disconnectLive, getState, loadConfig, setState, useApi, useNow, useStore, type LayerStatus, type State } from './store.ts';
 import { BANDS, Conditions } from './panels/Conditions.tsx';
 import { Passes, usePasses, useSatellites } from './panels/Passes.tsx';
 import { Radios, Spots } from './panels/Activity.tsx';
 import { Now, activeAlerts } from './panels/Now.tsx';
 import { Setup } from './panels/Setup.tsx';
+import { Age } from './panels/Age.tsx';
 import { Boundary, Slot, hasPanels } from './panels/Slot.tsx';
 
 const TABS: [SlotId, string][] = [['now', 'Now'], ['conditions', 'Conditions'], ['spots', 'Spots'], ['sky', 'Sky'], ['nets', 'Nets'], ['radios', 'Radios'], ['setup', 'Setup']];
@@ -60,7 +63,7 @@ function Main() {
     {wall ? <WallBar /> : <TopBar layersOpen={layersOpen} side={side} onLayers={toggleLayers} onSide={() => setState({ side: !side })} />}
     <main>
       {!wall && layersOpen ? <Layers /> : null}
-      <div className="mapbox"><MapView />{wall ? null : <MapTools />}<Legend /></div>
+      <div className="mapside"><Banner /><div className="mapbox"><MapView />{wall ? null : <MapTools />}<Legend /></div></div>
       {!wall && side ? <aside className="side" aria-label="Panel"><nav aria-label="Panels">{TABS.map(([t, name]) => <button key={t} aria-pressed={t === tab} onClick={() => setState({ tab: t })}>{name}</button>)}</nav>
         <div className="panel" key={tab}><Boundary name="This tab">{tab === 'now' ? <Now /> : tab === 'conditions' ? <><Conditions /><div className="stack more"><Slot name="conditions" /></div></> : tab === 'spots' ? <Spots /> : tab === 'sky' ? <Passes sats={sats} error={error} list={list} />
           : tab === 'nets' ? <div className="stack">{hasPanels('nets') ? <Slot name="nets" /> : <p className="dim">No net lists yet.</p>}</div> : tab === 'radios' ? <Radios openStation={() => setState({ tab: 'setup' })} /> : <Setup />}</Boundary></div></aside> : null}
@@ -75,7 +78,7 @@ function Clock() {
 }
 function TopBar({ layersOpen, side, onLayers, onSide }: { layersOpen: boolean; side: boolean; onLayers: () => void; onSide: () => void }) {
   const st = useStore((s) => s.station)!;
-  const solar = useApi('solar', 120).data;
+  const { data: solar, late } = useApi('solar', 120);
   const notices = useStore((s) => s.notices);
   const alerts = activeAlerts(notices?.active);
   const minute = Math.floor(useNow(30000) / 60000);
@@ -88,7 +91,7 @@ function TopBar({ layersOpen, side, onLayers, onSide }: { layersOpen: boolean; s
     <Clock />
     <div className="facts">
       {sun ? <span>{sun.type === 'sunrise' ? 'Sunrise' : 'Sunset'} <b>{new Date(sun.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b></span> : null}
-      {solar ? <><span>SFI <b>{solar.sfi ?? 'n/a'}</b></span><span>Kp <b>{solar.kp ?? 'n/a'}</b></span><span>X-ray <b>{solar.xrayClass ?? 'n/a'}</b></span></> : null}
+      {solar ? <><span>SFI <b>{solar.sfi ?? 'n/a'}</b> <Age late={late} feed="NOAA 10.7 cm flux" /></span><span>Kp <b>{solar.kp ?? 'n/a'}</b> <Age late={late} feed="NOAA Kp" /></span><span>X-ray <b>{solar.xrayClass ?? 'n/a'}</b> <Age late={late} feed="GOES X-ray" /></span></> : null}
     </div>
     <button className={alerts.some((a) => a.level === 'urgent') ? 'urgent' : ''} onClick={() => setState({ tab: 'now', side: true })}>Alerts{alerts.length ? ' ' + alerts.length : ''}</button>
     <button id="wall-button" onClick={startWall}>Wall map</button>
@@ -96,7 +99,21 @@ function TopBar({ layersOpen, side, onLayers, onSide }: { layersOpen: boolean; s
   </header>;
 }
 
+/** The few words beside the name of a layer, and whether they tell of a problem. */
+function chip(id: string, s: LayerStatus | undefined, offline: boolean, now: number): [string, boolean] | null {
+  if (!s) return null;
+  if (offline && WEB.includes(id)) return ['Needs the Internet', true];
+  if (s.age?.hidden) return ['Too old to show', true];
+  if (s.state === 'loading') return ['Loading', false];
+  if (s.state === 'empty') return [s.age ? 'None as of ' + asOf(s.age.at, now) : 'None now', !!s.age];
+  if (s.age) return [(s.age.partly ? 'Partly ' : '') + oldText(s.age.at, now), true];
+  if (s.state === 'error') return ['Unavailable', true];
+  if (s.state === 'partial') return ['Incomplete', true];
+  return s.note && s.note.length < 9 ? [s.note, false] : null;
+}
 function Layers() {
+  const offline = useStore((s) => s.net?.state === 'offline');
+  const now = useNow(30000);
   const on = useStore((s) => s.layers);
   const status = useStore((s) => s.status);
   const opacity = useStore((s) => s.opacity);
@@ -107,9 +124,10 @@ function Layers() {
     <div className="row"><input type="search" placeholder="Find a layer" aria-label="Find a layer" value={q} onChange={(e) => setQ(e.target.value)} />{count ? <button onClick={() => setState({ layers: {} })}>Clear {count}</button> : null}</div>
     {GROUPS.map((g) => { const ls = match.filter((l) => l.group === g); return ls.length ? <section key={g}><h2>{g}</h2>{ls.map((l) => {
       const s = status[l.id];
+      const c = on[l.id] ? chip(l.id, s, offline, now) : null;
       return <div className="layer" key={l.id}><label title={l.about}><input type="checkbox" checked={!!on[l.id]} onChange={(e) => setState({ layers: { ...on, [l.id]: e.target.checked } })} /><span>{l.name}</span>
-        {s?.state === 'loading' ? <small>Loading</small> : s?.state === 'empty' ? <small>None now</small> : s?.state === 'error' ? <small className="err">Unavailable</small> : s?.state === 'partial' ? <small className="err">Incomplete</small> : s?.note && s.note.length < 9 ? <small>{s.note}</small> : null}</label>
-        {on[l.id] ? <div className="about">{s?.state === 'error' || s?.state === 'partial' ? <p className="err">{s.note}</p> : null}<p>{l.about}</p>{s?.note && s.state === 'ok' && s.note.length >= 9 ? <p>{s.note}</p> : null}{l.credit ? <p>Source: {l.credit}</p> : null}
+        {c ? <small className={c[1] ? 'err' : ''}>{c[0]}</small> : null}</label>
+        {on[l.id] ? <div className="about">{s?.state === 'error' || s?.state === 'partial' ? <p className="err">{s.note}</p> : null}{s?.age ? <p className="err">{s.age.hidden ? 'Not shown: the last copy' : s.age.partly ? 'Part of this' : 'This'} is from {asOf(s.age.at, now)}.</p> : null}<p>{l.about}</p>{s?.note && s.state === 'ok' && s.note.length >= 9 ? <p>{s.note}</p> : null}{l.credit ? <p>Source: {l.credit}</p> : null}
           {getMap()?.getLayer(l.id) && l.id !== 'night' ? <label className="slider">Opacity<input type="range" min="0.1" max="1" step="0.05" value={opacity[l.id] ?? 0.7} onChange={(e) => setState({ opacity: { ...opacity, [l.id]: Number(e.target.value) } })} /></label> : null}</div> : null}</div>;
     })}</section> : null; })}
   </aside>;

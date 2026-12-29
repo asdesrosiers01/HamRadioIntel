@@ -60,6 +60,8 @@ export const solar = () => memo('solar', 60, async () => {
     solarAt: sfi ? flux!.at : Number.isFinite(ham?.sunspots) ? ham!.at : null,
     ssn: Number.isFinite(ham?.sunspots) ? ham!.sunspots : null,
     kp: last(kp ?? [])?.Kp ?? null,
+    /** When the Kp list was last fetched. */
+    kpAt: k?.at ?? null,
     kpHistory: (kp ?? []).slice(-24).map((r) => ({ t: r.t, kp: r.Kp })),
     aIndex: Number.isFinite(ham?.aIndex) ? ham!.aIndex : null,
     windKms: last(wind ?? [])?.proton_speed ?? null,
@@ -93,8 +95,8 @@ export async function soundings(): Promise<Sounding[]> {
   });
 }
 
-export async function drap(): Promise<Grid & { valid: string; message: string }> {
-  const t = (await cached(SWPC + 'text/drap_global_frequencies.txt', { feed: 'NOAA D-RAP', ttl: 300, check: has(/^\s*-?\d+\s*\|/m) })).body;
+export async function drap(): Promise<Grid & { valid: string; message: string; fetchedAt: number }> {
+  const { body: t, at: fetchedAt } = await cached(SWPC + 'text/drap_global_frequencies.txt', { feed: 'NOAA D-RAP', ttl: 300, check: has(/^\s*-?\d+\s*\|/m) });
   const lines = t.split('\n');
   const rows = lines.filter((l) => /^\s*-?\d+\s*\|/.test(l)).map((l) => {
     const [lat, vals] = l.split('|');
@@ -104,7 +106,7 @@ export async function drap(): Promise<Grid & { valid: string; message: string }>
   const pick = (re: RegExp) => re.exec(t)?.[1]?.trim() ?? '';
   return {
     lat0: rows[0].lat, lon0: -178, dLat: rows[1].lat - rows[0].lat, dLon: 4, rows: rows.length, cols: rows[0].v.length,
-    values: rows.flatMap((r) => r.v), valid: pick(/Valid At : (.*)/), message: pick(/X-RAY Message : (.*)/),
+    values: rows.flatMap((r) => r.v), valid: pick(/Valid At : (.*)/), message: pick(/X-RAY Message : (.*)/), fetchedAt,
   };
 }
 
@@ -122,6 +124,9 @@ export const ionosphere = () => memo('iono', 300, async (): Promise<Ionosphere &
   const [s, snd, d] = await Promise.all([solar(), soundings().catch(() => []), settle(drap())]);
   // Effective sunspot number from the solar flux (standard quadratic fit), which tracks the ionosphere better than daily counts.
   const fromFlux = s.sfi ? Math.max(0, 1.61 * (s.sfi - 67) - 0.0013 * (s.sfi - 67) ** 2) : null;
+  // A flare is over in an hour or so and a storm in a day, so old values would describe weather that has passed.
+  const flare = d && Date.now() - d.fetchedAt <= 3600000 ? d : null;
+  const storm = s.kpAt !== null && Date.now() - s.kpAt <= 6 * 3600000;
   // With every source down, a middling sun and a quiet field are assumed. basis tells callers so.
-  return { time: Date.now(), ssn: Math.min(200, fromFlux ?? s.ssn ?? 50), kp: s.kp ?? 2, kpHistory: s.kpHistory.slice(-16).map((k) => k.kp), soundings: snd, drap: d, basis: { solarAt: s.solarAt, soundings: snd.length } };
+  return { time: Date.now(), ssn: Math.min(200, fromFlux ?? s.ssn ?? 50), kp: (storm ? s.kp : null) ?? 2, kpHistory: storm ? s.kpHistory.slice(-16).map((k) => k.kp) : [], soundings: snd, drap: flare, basis: { solarAt: s.solarAt, soundings: snd.length } };
 });

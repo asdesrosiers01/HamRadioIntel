@@ -5,6 +5,7 @@ import { ago } from '../map/kit.ts';
 import { TuneButton } from '../features/privileges/TuneButton.tsx';
 import { flyTo } from '../map/current.ts';
 import { useApi, useNow, useStore } from '../store.ts';
+import { Age } from './Age.tsx';
 import { Seg } from './Conditions.tsx';
 import { Slot } from './Slot.tsx';
 
@@ -26,6 +27,7 @@ export function Spots() {
   return <div className="stack"><Slot name="spots" /><section>
     <div className="row"><Seg label="Kind" value={kind} options={['All', 'DX', 'POTA', 'SOTA']} onChange={setKind} />
       <select aria-label="Band" value={band} onChange={(e) => setBand(e.target.value)}><option value="">All bands</option>{ALL_BANDS.map((b) => <option key={b.id}>{b.id}</option>)}</select></div>
+    <Age late={[...dx.late, ...pota.late, ...sota.late]} />
     {errors.map((e) => <p className="err" key={e}>{e}</p>)}
     {!rows.length ? <p className="dim">{dx.data || pota.data ? (errors.length ? 'Nothing spotted with these filters in the sources that could be read.' : 'Nothing spotted with these filters.') : errors.length ? 'No spots could be read.' : 'Loading spots…'}</p> : <ul className="spots">{rows.slice(0, 150).map((r, i) => <li key={r.call + r.khz + i}>
       <button className="spot" onClick={() => flyTo(r.lat, r.lon)}>

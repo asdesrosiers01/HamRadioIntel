@@ -15,5 +15,6 @@ import { sections as access } from './access.ts';
 import { sections as planner } from './planner.ts';
 import { sections as reach } from './reach.ts';
 import { sections as emergency } from './emergency.ts';
+import { sections as offline } from './offline.ts';
 
-export const SECTIONS: readonly Section[] = [...BUILT_IN, ...aprs, ...balloons, ...hazards, ...nets, ...astro, ...dxneeded, ...logging, ...privileges, ...access, ...planner, ...reach, ...emergency];
+export const SECTIONS: readonly Section[] = [...BUILT_IN, ...aprs, ...balloons, ...hazards, ...nets, ...astro, ...dxneeded, ...logging, ...privileges, ...access, ...planner, ...reach, ...emergency, ...offline];

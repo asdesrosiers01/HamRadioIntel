@@ -3,6 +3,8 @@
 import { createHash } from 'node:crypto';
 import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { net } from './core/net.ts';
+import { collect, note, type Stale } from './core/provenance.ts';
 
 export const DATA_DIR = path.resolve(process.env.HRI_DATA_DIR ?? 'data');
 const CACHE_DIR = path.join(DATA_DIR, 'cache');
@@ -35,7 +37,8 @@ type Entry = { at: number; body: string; type: string; status?: number };
 const memory = new Map<string, Entry>();
 let held = 0;
 const inflight = new Map<string, Promise<Entry>>();
-const waiting = new Map<string, { until: number; error: string }>();
+/** net: there was no reply at all, so the source itself set no waiting time. */
+const waiting = new Map<string, { until: number; error: string; net: boolean }>();
 const status = new Map<string, Status>();
 export const feedStatus = () => [...status.values()].sort((a, b) => a.feed.localeCompare(b.feed));
 
@@ -68,12 +71,15 @@ export type FetchOptions = {
   check?: (body: string) => void;
   /** Statuses such as 404 that are an answer, not a fault. The body is then empty and status is set. */
   accept?: number[];
+  /** Seconds. An older copy is not used when the source fails. */
+  maxStale?: number;
 };
 
 export const WRONG_FORM = 'The reply was not in the expected form';
 class FetchError extends Error {
   waitMs: number;
-  constructor(message: string, waitMs = 60000) { super(message); this.waitMs = waitMs; }
+  net: boolean;
+  constructor(message: string, waitMs = 60000, net = false) { super(message); this.waitMs = waitMs; this.net = net; }
 }
 const HOUR = 3600000;
 function waitAfter(res: globalThis.Response): number {
@@ -84,12 +90,14 @@ function waitAfter(res: globalThis.Response): number {
   return Math.min(HOUR, Math.max(60000, Number.isFinite(ms) ? ms : 0));
 }
 
+const cutOff = (e: any): never => { throw new FetchError(e?.message ?? String(e), 60000, true); };
 async function load(url: string, o: FetchOptions): Promise<Entry> {
-  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(o.timeout ?? 30000) });
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(o.timeout ?? 30000) }).catch((e) => { net.seen(url, false); return cutOff(e); });
+  net.seen(url, true);
   if (o.accept?.includes(res.status)) return { at: Date.now(), body: '', type: '', status: res.status };
   if (!res.ok) throw new FetchError('HTTP ' + res.status, waitAfter(res));
   const type = res.headers.get('content-type') ?? '';
-  const body = o.binary ? Buffer.from(await res.arrayBuffer()).toString('base64') : await res.text();
+  const body = o.binary ? Buffer.from(await res.arrayBuffer().catch(cutOff)).toString('base64') : await res.text().catch(cutOff);
   // A fault inside the check means the reply has another form. The engine's own words for that help nobody.
   try { o.check?.(body); } catch (e) { if (e instanceof SyntaxError || e instanceof TypeError || e instanceof RangeError) throw new Error(WRONG_FORM); throw e; }
   return { at: Date.now(), body, type };
@@ -112,12 +120,14 @@ export async function cached(url: string, o: FetchOptions): Promise<Entry & { st
     if (!status.has(o.feed)) status.set(o.feed, { feed: o.feed, ok: true, at: hit.at, lastGood: hit.at });
     return { ...hit, stale: false };
   }
+  const oldCopy = (error: string) => {
+    if (!hit || (o.maxStale !== undefined && Date.now() - hit.at > o.maxStale * 1000)) throw new Error(o.feed + ' is unavailable: ' + error);
+    note(o.feed, hit.at);
+    return { ...hit, stale: true };
+  };
   // After a failure, wait before asking the source again.
   const wait = waiting.get(url);
-  if (wait && Date.now() < wait.until) {
-    if (hit) return { ...hit, stale: true };
-    throw new Error(o.feed + ' is unavailable: ' + wait.error);
-  }
+  if (wait && Date.now() < wait.until) return oldCopy(wait.error);
   let job = inflight.get(url);
   if (!job) {
     job = load(url, o).then(async (e) => {
@@ -136,10 +146,9 @@ export async function cached(url: string, o: FetchOptions): Promise<Entry & { st
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     if (waiting.size > 500) for (const [k, w] of waiting) if (w.until < Date.now()) waiting.delete(k);
-    waiting.set(url, { until: Date.now() + (e instanceof FetchError ? e.waitMs : 60000), error });
+    waiting.set(url, { until: Date.now() + (e instanceof FetchError ? e.waitMs : 60000), error, net: e instanceof FetchError && e.net });
     status.set(o.feed, { feed: o.feed, ok: false, at: Date.now(), lastGood: hit?.at || null, error });
-    if (hit) return { ...hit, stale: true };
-    throw new Error(o.feed + ' is unavailable: ' + error);
+    return oldCopy(error);
   }
 }
 
@@ -205,18 +214,33 @@ export async function pruneCache(maxBytes = 500 * 1024 * 1024, maxDays = 120): P
   return gone;
 }
 
-/** Memoise an expensive derived result. */
-const derived = new Map<string, { at: number; value: Promise<unknown> }>();
+/** A result made from an old copy is made again after this many seconds, so that it does not outlive the fault. */
+const STALE_TTL = 300;
+type Derived = { at: number; job: Promise<{ value: unknown; stale: Stale }>; old: boolean };
+const derived = new Map<string, Derived>();
+let recoveries = 0;
+/** Memoise an expensive derived result. Each caller is told which old copies went into it. */
 export function memo<T>(key: string, ttl: number, make: () => Promise<T>): Promise<T> {
   const hit = derived.get(key);
   const age = hit ? Date.now() - hit.at : -1;
   // Below zero, the clock was set back and the true age is not known.
-  if (hit && age >= 0 && age < ttl * 1000) return hit.value as Promise<T>;
-  const value = make();
-  const mine = { at: Date.now(), value };
+  if (hit && age >= 0 && age < (hit.old ? Math.min(ttl, STALE_TTL) : ttl) * 1000) return told(hit) as Promise<T>;
+  const mine: Derived = { at: Date.now(), job: collect(make), old: false };
+  const started = recoveries;
   derived.set(key, mine);
   if (derived.size > 200) derived.delete(derived.keys().next().value!);
-  value.catch(() => { if (derived.get(key) === mine) derived.delete(key); });
-  return value;
+  const drop = () => { if (derived.get(key) === mine) derived.delete(key); };
+  // If the network came back meanwhile, what was made from old copies is already out of date.
+  mine.job.then((r) => { mine.old = r.stale.size > 0; if (mine.old && started !== recoveries) drop(); }, drop);
+  return told(mine) as Promise<T>;
 }
+const told = (d: Derived) => d.job.then((r) => { for (const [feed, at] of r.stale) note(feed, at); return r.value; });
+
+// The network is back: ask again at once where only the network had failed. A wait set by a source itself stays.
+net.onChange((s, before) => {
+  if (s.state !== 'online' || before !== 'offline') return;
+  recoveries++;
+  for (const [url, w] of waiting) if (w.net) waiting.delete(url);
+  for (const [key, d] of derived) if (d.old) derived.delete(key);
+});
 export const clearDerived = () => derived.clear();

@@ -93,17 +93,14 @@ export async function aircraft(lat: number, lon: number, nm: number) {
   const lo = Math.round(wrapLon(lon));
   const d = Math.min(250, Math.max(50, Math.ceil(nm / 50) * 50));
   try {
-    const { data: r, at } = await freshJson(`https://api.adsb.lol/v2/point/${la}/${lo}/${d}`, { feed: 'adsb.lol aircraft', ttl: 15, disk: false, check: holds('ac') });
     // Old positions are worse than none, and would keep the other source from being asked.
-    if (Date.now() - at > 120000) throw new Error('adsb.lol aircraft is unavailable');
+    const r = await json(`https://api.adsb.lol/v2/point/${la}/${lo}/${d}`, { feed: 'adsb.lol aircraft', ttl: 15, maxStale: 120, disk: false, check: holds('ac') });
     return { source: 'adsb.lol', aircraft: r.ac.filter((a: any) => Number.isFinite(a.lat)).map((a: any) => ({
       hex: a.hex, flight: String(a.flight ?? a.r ?? a.hex).trim(), type: a.t ?? '', lat: a.lat, lon: a.lon, track: a.track ?? 0, kt: a.gs ?? null,
       alt: a.alt_baro === 'ground' ? 0 : (a.alt_baro ?? null), squawk: a.squawk ?? '', emergency: a.emergency && a.emergency !== 'none' ? a.emergency : '' })) };
   } catch {
     const dl = d / 60;
-    const { data: r, at } = await freshJson(`https://opensky-network.org/api/states/all?lamin=${la - dl}&lamax=${la + dl}&lomin=${lo - dl * 1.4}&lomax=${lo + dl * 1.4}`, { feed: 'OpenSky aircraft', ttl: 60, disk: false, check: (b) => { const v = parseJson(b); if (!('states' in v) || !(v.states === null || Array.isArray(v.states))) throw new Error(WRONG_FORM); } });
-    if (Date.now() - at > 300000) throw new Error('Aircraft positions are unavailable');
-    return { source: 'OpenSky', aircraft: (r.states ?? []).filter((s: any) => Number.isFinite(s[6])).map((s: any) => ({
+    const r = await json(`https://opensky-network.org/api/states/all?lamin=${la - dl}&lamax=${la + dl}&lomin=${lo - dl * 1.4}&lomax=${lo + dl * 1.4}`, { feed: 'OpenSky aircraft', ttl: 60, maxStale: 300, disk: false, check: (b) => { const v = parseJson(b); if (!('states' in v) || !(v.states === null || Array.isArray(v.states))) throw new Error(WRONG_FORM); } });    return { source: 'OpenSky', aircraft: (r.states ?? []).filter((s: any) => Number.isFinite(s[6])).map((s: any) => ({
       hex: s[0], flight: String(s[1] || s[0]).trim(), type: '', lat: s[6], lon: s[5], track: s[10] ?? 0, kt: s[9] === null ? null : Math.round(s[9] * 1.944),
       alt: s[8] ? 0 : s[7] === null ? null : Math.round(s[7] * 3.281), squawk: s[14] ?? '', emergency: ['7500', '7600', '7700'].includes(s[14]) ? s[14] : '' })) };
   }

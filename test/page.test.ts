@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 import { createServer } from 'vite';
+import { LIMITS, LOCAL } from '../shared/ages.ts';
 import { until } from './helpers.ts';
 
 class Stream extends EventTarget {
@@ -17,7 +18,7 @@ class Stream extends EventTarget {
   send(event: string, data: unknown) { this.dispatchEvent(new MessageEvent(event, { data: JSON.stringify(data) })); }
 }
 let asked: string[] = [];
-const answers: Record<string, unknown> = { equipment: { mesh: { packets: [] } }, notices: { active: [] }, config: { station: { callsign: 'N0CALL', settings: {} }, configured: true, warnings: [] } };
+const answers: Record<string, unknown> = { equipment: { mesh: { packets: [] } }, notices: { active: [] }, offline: { net: { state: 'online', lastOkAt: 1 } }, config: { station: { callsign: 'N0CALL', settings: {} }, configured: true, warnings: [] } };
 const later = globalThis.setTimeout;
 Object.assign(globalThis, {
   window: globalThis, innerWidth: 1200, EventSource: Stream, document: { hidden: false },
@@ -40,11 +41,11 @@ test('after a refused stream the page reads the settings again', () => fast(asyn
   await until('a new stream', () => Stream.all.length === 2);
   asked = [];
   now().open();
-  assert.deepEqual(asked.sort(), ['config', 'equipment', 'notices']);
+  assert.deepEqual(asked.sort(), ['config', 'equipment', 'notices', 'offline']);
   now().drop();
   asked = [];
   now().open();
-  assert.deepEqual([asked.sort(), Stream.all.length], [['config', 'equipment', 'notices'], 2], 'the same when the browser reconnects');
+  assert.deepEqual([asked.sort(), Stream.all.length], [['config', 'equipment', 'notices', 'offline'], 2], 'the same when the browser reconnects');
 }));
 test('connecting again closes the earlier stream, and nothing comes twice', () => fast(async () => {
   store.connectLive();
@@ -86,6 +87,37 @@ test('a form sends only what was changed in it', () => {
   assert.deepEqual(store.edits(a, { ...a, lat: 2, integrations: { rigctld: { port: 1 }, wsjtx: { port: 3 } } }), { lat: 2, integrations: { wsjtx: { port: 3 } } });
 });
 
+test('the page knows what it heard last, and that the program or the Internet is back', () => fast(async () => {
+  const usual = globalThis.fetch;
+  let back = 0;
+  const count = () => { back++; };
+  store.onBack.add(count);
+  store.connectLive();
+  now().open();
+  await until('the first replies', () => store.getState().net?.state === 'online');
+  globalThis.fetch = (async () => new Response('[]', { headers: { 'X-HRI-Stale': '[["Some feed",5]]' } })) as any;
+  await store.api('quakes');
+  assert.deepEqual(store.replies.get('quakes')!.stale, [['Some feed', 5]]);
+  const { at } = store.replies.get('quakes')!;
+  globalThis.fetch = (async () => new Response('{"error":"x"}', { status: 502 })) as any;
+  await assert.rejects(store.api('quakes'));
+  assert.deepEqual(store.replies.get('quakes'), { at, stale: [['Some feed', 5]], failed: true });
+  assert.equal(store.getState().lost, null, 'an error is still an answer');
+
+  globalThis.fetch = (async () => { throw new TypeError('gone'); }) as any;
+  now().drop();
+  await until('lost', () => store.getState().lost);
+  assert.ok(store.getState().lost!.contact);
+  globalThis.fetch = usual;
+  now().open();
+  assert.deepEqual([store.getState().lost, back], [null, 1]);
+  now().send('offline', { net: { state: 'offline', lastOkAt: 1 } });
+  assert.equal(back, 1);
+  now().send('offline', { net: { state: 'online', lastOkAt: 2 } });
+  assert.equal(back, 2);
+  store.onBack.delete(count);
+}));
+
 test('no two layers or panels share a name', async () => {
   // Vite reads the page files as the build does, with their styles and components.
   const vite = await createServer({ server: { middlewareMode: true, watch: null, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
@@ -96,6 +128,8 @@ test('no two layers or panels share a name', async () => {
   const ids = LAYERS.map((l) => l.id);
   assert.ok(ids.length > 30);
   assert.deepEqual(twice(ids), [], 'layer ids');
+  assert.deepEqual(ids.filter((id) => !LIMITS[id] && !LOCAL.includes(id)), [], 'layers without a rule for their age in shared/ages.ts');
+  assert.deepEqual([...Object.keys(LIMITS), ...LOCAL].filter((id) => !ids.includes(id)), [], 'rules without a layer');
   // The map itself uses these, and adds endings such as -0 and -trail to the id of a layer.
   for (const id of ids) assert.doesNotMatch(id, /^(sea|land|lakes|earth|streets|base-.*|slot-.*|.*-trail|.*-\d+)$/);
   assert.deepEqual(twice(FEATURES.flatMap((f) => f.panels ?? []).map((p) => p.slot + ' ' + p.title)), [], 'panels of one tab');

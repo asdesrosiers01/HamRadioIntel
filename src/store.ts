@@ -1,22 +1,54 @@
-import { useEffect, useSyncExternalStore, useState, useCallback } from 'react';
+import { useEffect, useMemo, useSyncExternalStore, useState, useCallback } from 'react';
 import type { Station, StationBasics } from '../shared/types.ts';
 import type { Mode } from '../shared/bands.ts';
 import type { NoticesReply, Popup } from '../shared/notices.ts';
 import type { Values } from '../shared/sections.ts';
 import { planTune, type Licence } from '../shared/privileges.ts';
 import type { SlotId } from './features/types.ts';
+import { routeKey, type LayerAge, type Reply, type StaleList } from '../shared/ages.ts';
+import type { NetState } from '../shared/net.ts';
+import type { OfflineState } from '../shared/features/offline.ts';
 
-export async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch('/api/' + path, init);
+/** What was last heard from each address, for the age of the layers drawn from it. */
+export const replies = new Map<string, Reply>();
+const staleOf = (r: Response): StaleList => { try { return JSON.parse(r.headers.get('X-HRI-Stale') ?? '[]'); } catch { return []; } };
+let contact = 0;
+/** Any answer from the program, also a refusal, shows that it is there. */
+function answered() {
+  contact = Date.now();
+  if (!state.lost) return;
+  setState({ lost: null });
+  back();
+}
+const unanswered = () => { if (!state.lost) setState({ lost: { since: Date.now(), contact } }); };
+/** Functions to call when the program or the Internet can be reached again. */
+export const onBack = new Set<() => void>();
+const back = () => { for (const f of [...onBack]) try { f(); } catch (e) { console.error('A listener failed', e); } };
+
+export const api = async <T = any>(path: string, init?: RequestInit): Promise<T> => (await read<T>(path, init)).data;
+async function read<T>(path: string, init?: RequestInit): Promise<{ data: T; stale: StaleList }> {
+  const key = init?.method && init.method !== 'GET' ? '' : routeKey(path);
+  try {
+    const got = await ask<T>(path, init);
+    if (key) replies.set(key, { at: Date.now(), stale: got.stale, failed: false });
+    return got;
+  } catch (e) {
+    if (key) replies.set(key, { ...(replies.get(key) ?? { at: null, stale: [] }), failed: true });
+    throw e;
+  }
+}
+async function ask<T>(path: string, init?: RequestInit): Promise<{ data: T; stale: StaleList }> {
+  const r = await fetch('/api/' + path, init).catch((e) => { unanswered(); throw e; });
+  answered();
   const body = await r.json().catch(() => ({ error: 'HTTP ' + r.status }));
   if (r.status === 401) dispatchEvent(new Event('hri-login'));
   if (!r.ok) throw new Error(body.error ?? 'HTTP ' + r.status);
-  return body as T;
+  return { data: body as T, stale: staleOf(r) };
 }
 export const send = (path: string, method: 'PUT' | 'POST', body: unknown) =>
   api(path, { method, headers: { 'Content-Type': 'application/json', 'X-HRI': '1' }, body: JSON.stringify(body) });
 
-export type LayerStatus = { state: 'loading' | 'ok' | 'empty' | 'partial' | 'error'; note?: string };
+export type LayerStatus = { state: 'loading' | 'ok' | 'empty' | 'partial' | 'error'; note?: string; /** Set when old data is used. hidden: it was too old to draw. */ age?: LayerAge & { hidden: boolean } };
 export type Decode = { time: number; snr: number; message: string; mhz: number | null; call: string | null; lat: number | null; lon: number | null };
 export type Toast = { id: number; text: string; title?: string; urgent?: boolean };
 export type State = {
@@ -43,6 +75,10 @@ export type State = {
   decodes: Decode[];
   packets: any[];
   toasts: Toast[];
+  /** Whether the program can reach the Internet. */
+  net: NetState | null;
+  /** Set while the program does not answer this page. contact is 0 if it never did. */
+  lost: { since: number; contact: number } | null;
 };
 const KEY = 'hri-view';
 const DEFAULTS = { night: true, sunmoon: true, station: true, pota: true, dx: true, iss: true, borders: true };
@@ -52,7 +88,7 @@ try { saved = JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { /* first 
 let state: State = {
   station: null, settings: {}, warnings: [], configured: true, tab: 'now', side: innerWidth > 1000, notices: null, layers: saved.layers ?? DEFAULTS, status: {}, opacity: saved.opacity ?? {},
   base: saved.base ?? 'dark', globe: saved.globe ?? false, wall: false, band: saved.band ?? '20m', vband: saved.vband ?? '2m', mode: saved.mode ?? 'FT8',
-  equipment: {}, decodes: [], packets: [], toasts: [],
+  equipment: {}, decodes: [], packets: [], toasts: [], net: null, lost: null,
 };
 const subs = new Set<() => void>();
 export const getState = () => state;
@@ -100,20 +136,27 @@ export const saveSection = async (id: string, patch: Values) => applyConfig(awai
 
 export const loadNotices = () => api<NoticesReply>('notices').then((notices) => setState({ notices }), () => {});
 
-/** Fetch now and on a timer. Keeps the last good data and says so when a refresh fails. */
+/**
+ * Fetch now and on a timer. Keeps the last good data and says so when a refresh fails. late lists the old copies
+ * behind the data; an entry without a name is the time of the last good reply after a refresh that failed.
+ */
 export function useApi<T = any>(path: string | null, seconds = 0) {
-  const [data, setData] = useState<T | null>(null);
+  const [got, setGot] = useState<{ data: T; stale: StaleList; at: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [n, setN] = useState(0);
   useEffect(() => {
     if (!path) return;
     let on = true;
-    const run = () => api<T>(path).then((d) => { if (on) { setData(d); setError(null); } }, (e) => { if (on) setError(e.message); });
+    let poor = false;
+    const run = () => read<T>(path).then((r) => { if (on) { poor = r.stale.length > 0; setGot({ ...r, at: Date.now() }); setError(null); } }, (e) => { if (on) { poor = true; setError(e.message); } });
+    const again = () => { if (poor) run(); };
     run();
+    onBack.add(again);
     const t = seconds ? setInterval(run, seconds * 1000) : 0;
-    return () => { on = false; clearInterval(t); };
+    return () => { on = false; clearInterval(t); onBack.delete(again); };
   }, [path, seconds, n]);
-  return { data, error, reload: useCallback(() => setN((x) => x + 1), []) };
+  const late = useMemo((): StaleList => (!got ? [] : error ? [...got.stale, ['', got.at]] : got.stale), [got, error]);
+  return { data: got?.data ?? null, error, late, reload: useCallback(() => setN((x) => x + 1), []) };
 }
 export function useNow(ms = 1000) {
   const [t, set] = useState(Date.now());
@@ -169,6 +212,7 @@ export function connectLive() {
   disconnectLive();
   const es = (stream = new EventSource('/api/live'));
   es.addEventListener('open', () => {
+    answered();
     retryMs = 5000;
     // Settings may have changed while this page was not listening, also if that took a new stream.
     if (wasOpen) loadConfig().catch(() => {});
@@ -176,6 +220,8 @@ export function connectLive() {
     raise('open');
   });
   es.addEventListener('error', () => {
+    // A refused or dropped stream does not mean that the program is gone, so ask it.
+    if (es === stream) api<OfflineState>('offline').then(applyNet).catch(() => {});
     // The browser retries a dropped connection by itself, but gives up for good when the server refuses one.
     if (es !== stream || es.readyState !== EventSource.CLOSED) return;
     retry = window.setTimeout(connectLive, retryMs);
@@ -190,7 +236,14 @@ const noticesSoon = () => { clearTimeout(soon); soon = window.setTimeout(loadNot
 onLive('open', () => {
   api('equipment').then((e) => setState({ equipment: e, packets: e.mesh.packets })).catch(() => {});
   loadNotices();
+  api<OfflineState>('offline').then(applyNet).catch(() => {});
 });
+function applyNet(r: OfflineState) {
+  const returned = state.net?.state === 'offline' && r.net.state === 'online';
+  setState({ net: r.net });
+  if (returned) back();
+}
+onLive('offline', applyNet);
 onLive('equipment', (d) => setState({ equipment: { ...state.equipment, ...d } }));
 onLive('decode', (d) => setState({ decodes: [d, ...state.decodes].slice(0, 300) }));
 onLive('mesh', (d) => setState({ packets: [d, ...state.packets].slice(0, 200) }));
