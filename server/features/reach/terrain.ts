@@ -1,14 +1,14 @@
 // Ground heights along a path, from public elevation tiles. The tiles asked for depend only on the tile the station
 // is in and the radius, never on the paths, because the set along the paths would give the station's position away.
 import { PNG } from 'pngjs';
-import { cached } from '../../cache.ts';
+import { cached, isPng } from '../../cache.ts';
 import { D, bearingDeg, destination, distanceKm, type LatLon } from '../../../shared/geo.ts';
 import type { Profile } from '../../../shared/reach.ts';
 
 const Z = 11;
 const N = 2 ** Z;
 const url = (x: number, y: number) => 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + Z + '/' + x + '/' + y + '.png';
-const fetchTile = (x: number, y: number) => cached(url(x, y), { feed: 'AWS terrain tiles', ttl: 90 * 86400, binary: true });
+const fetchTile = (x: number, y: number) => cached(url(x, y), { feed: 'AWS terrain tiles', ttl: 90 * 86400, binary: true, check: isPng });
 /** Position in tiles, with fractions. */
 const at = (p: LatLon) => ({ x: ((p.lon + 180) / 360) * N, y: ((1 - Math.asinh(Math.tan(p.lat * D)) / Math.PI) / 2) * N });
 const latOf = (y: number) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) / D;

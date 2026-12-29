@@ -55,6 +55,7 @@ The side panel has seven tabs:
 | [Balloons](docs/balloons.md) | Balloons near you, from APRS and, if you turn it on, SondeHub |
 | [Lightning, smoke and fire](docs/hazards.md) | What the layers and the alert can and cannot tell you |
 | [Nets](docs/nets.md) | Your net list, reminders and the spotter outlook |
+| [Keyboard, screen reader and colour](docs/accessibility.md) | What was checked, and what does not work |
 | [Repeater reach](docs/reach.md) | Which 2 m and 70 cm repeaters you can probably use |
 | [Moon and meteors](docs/astro.md) | Moonbounce windows and meteor showers |
 | [Password login](docs/access.md) | Needed before any other device can open the map |

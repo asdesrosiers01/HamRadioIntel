@@ -44,15 +44,23 @@ class Manager {
       handle = { update: () => Promise.reject(new Error(failed)), remove: () => {} };
     }
     let seq = 0;
+    let again = 0;
     const run = async () => {
       const mine = ++seq;
+      clearTimeout(again);
       const current = () => mine === seq && this.live.get(def.id)?.handle === handle;
       if (!['ok', 'empty', 'partial'].includes(getState().status[def.id]?.state)) this.status(def.id, { state: 'loading' });
       try {
         const r = await handle.update();
         if (current()) this.status(def.id, statusOf(r));
-      } catch (e: any) { if (current()) this.status(def.id, { state: 'error', note: e.message }); }
+      } catch (e: any) {
+        if (!current()) return;
+        this.status(def.id, { state: 'error', note: e.message });
+        // Some layers have no timer of their own, or one of hours. The server keeps its own waiting time for each source.
+        again = window.setTimeout(retry, 60000);
+      }
     };
+    const retry = () => { if (document.hidden) again = window.setTimeout(retry, 60000); else run(); };
     const timers: number[] = [];
     if (def.every) timers.push(window.setInterval(() => { if (!document.hidden) run(); }, def.every * 1000));
     if (def.tickMs && handle.tick) timers.push(window.setInterval(() => { if (!document.hidden) try { handle.tick!(Date.now()); } catch (e: any) { this.status(def.id, { state: 'error', note: String(e?.message ?? e) }); } }, def.tickMs));
@@ -60,7 +68,7 @@ class Manager {
     const later = () => { due ||= window.setTimeout(() => { due = 0; run(); }, 1000); };
     // Events missed while the stream was down are made good when it opens again.
     const ends = def.events?.length ? [...def.events, 'open'].map((e) => onLive(e, later)) : [];
-    this.live.set(def.id, { def, handle, timers, run, deafen: () => { ends.forEach((end) => end()); clearTimeout(due); } });
+    this.live.set(def.id, { def, handle, timers, run, deafen: () => { ends.forEach((end) => end()); clearTimeout(due); clearTimeout(again); } });
     run();
   }
   /** An image of a layer failed to load. */

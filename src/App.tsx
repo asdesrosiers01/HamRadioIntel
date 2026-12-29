@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { nextSunEvent, toGrid } from '../shared/geo.ts';
 import { VHF_BANDS } from '../shared/bands.ts';
 import { MapView } from './map/MapView.tsx';
@@ -40,6 +40,12 @@ function Main() {
   const tab = useStore((s) => s.tab);
   const side = useStore((s) => s.side);
   const [layersOpen, setLayersOpen] = useState(innerWidth > 1000);
+  // On a small screen the two drawers would lie on top of each other, so opening one closes the other.
+  useEffect(() => { if (side && innerWidth <= 1000) setLayersOpen(false); }, [side]);
+  const toggleLayers = () => { if (!layersOpen && innerWidth <= 1000) setState({ side: false }); setLayersOpen(!layersOpen); };
+  // The button that opened the wall map gets the keyboard back.
+  const walled = useRef(false);
+  useEffect(() => { if (walled.current && !wall) document.getElementById('wall-button')?.focus(); walled.current = wall; }, [wall]);
   const { sats, error } = useSatellites();
   const list = usePasses(sats, station);
   useEffect(() => {
@@ -50,11 +56,11 @@ function Main() {
     return () => { document.removeEventListener('fullscreenchange', out); removeEventListener('keydown', key); };
   }, []);
   return <div className={'app' + (wall ? ' wall' : '')}>
-    {wall ? <WallBar /> : <TopBar layersOpen={layersOpen} side={side} onLayers={() => setLayersOpen(!layersOpen)} onSide={() => setState({ side: !side })} />}
+    {wall ? <WallBar /> : <TopBar layersOpen={layersOpen} side={side} onLayers={toggleLayers} onSide={() => setState({ side: !side })} />}
     <main>
       {!wall && layersOpen ? <Layers /> : null}
       <div className="mapbox"><MapView />{wall ? null : <MapTools />}<Legend /></div>
-      {!wall && side ? <aside className="side"><nav aria-label="Panels">{TABS.map(([t, name]) => <button key={t} aria-pressed={t === tab} onClick={() => setState({ tab: t })}>{name}</button>)}</nav>
+      {!wall && side ? <aside className="side" aria-label="Panel"><nav aria-label="Panels">{TABS.map(([t, name]) => <button key={t} aria-pressed={t === tab} onClick={() => setState({ tab: t })}>{name}</button>)}</nav>
         <div className="panel" key={tab}><Boundary name="This tab">{tab === 'now' ? <Now /> : tab === 'conditions' ? <><Conditions /><div className="stack more"><Slot name="conditions" /></div></> : tab === 'spots' ? <Spots /> : tab === 'sky' ? <Passes sats={sats} error={error} list={list} />
           : tab === 'nets' ? <div className="stack">{hasPanels('nets') ? <Slot name="nets" /> : <p className="dim">No net lists yet.</p>}</div> : tab === 'radios' ? <Radios openStation={() => setState({ tab: 'setup' })} /> : <Setup />}</Boundary></div></aside> : null}
     </main>
@@ -84,7 +90,7 @@ function TopBar({ layersOpen, side, onLayers, onSide }: { layersOpen: boolean; s
       {solar ? <><span>SFI <b>{solar.sfi ?? 'n/a'}</b></span><span>Kp <b>{solar.kp ?? 'n/a'}</b></span><span>X-ray <b>{solar.xrayClass ?? 'n/a'}</b></span></> : null}
     </div>
     <button className={alerts.some((a) => a.level === 'urgent') ? 'urgent' : ''} onClick={() => setState({ tab: 'now', side: true })}>Alerts{alerts.length ? ' ' + alerts.length : ''}</button>
-    <button onClick={startWall}>Wall map</button>
+    <button id="wall-button" onClick={startWall}>Wall map</button>
     <button aria-pressed={side} onClick={onSide}>Panel</button>
   </header>;
 }
@@ -96,7 +102,7 @@ function Layers() {
   const [q, setQ] = useState('');
   const match = LAYERS.filter((l) => (l.name + ' ' + l.about).toLowerCase().includes(q.toLowerCase()));
   const count = Object.values(on).filter(Boolean).length;
-  return <aside className="layers">
+  return <aside className="layers" aria-label="Map layers">
     <div className="row"><input type="search" placeholder="Find a layer" aria-label="Find a layer" value={q} onChange={(e) => setQ(e.target.value)} />{count ? <button onClick={() => setState({ layers: {} })}>Clear {count}</button> : null}</div>
     {GROUPS.map((g) => { const ls = match.filter((l) => l.group === g); return ls.length ? <section key={g}><h2>{g}</h2>{ls.map((l) => {
       const s = status[l.id];

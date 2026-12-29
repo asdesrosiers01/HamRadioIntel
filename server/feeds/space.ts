@@ -1,6 +1,6 @@
 // Solar, geomagnetic and ionospheric feeds.
 import { XMLParser } from 'fast-xml-parser';
-import { cached, freshJson, isList, json, memo } from '../cache.ts';
+import { cached, freshJson, holds, isList, json, matches as has, memo } from '../cache.ts';
 import type { Grid } from '../../shared/types.ts';
 import type { Ionosphere, Sounding } from '../../shared/propagation.ts';
 import { clamp } from '../../shared/geo.ts';
@@ -15,9 +15,6 @@ export function flareClass(flux: number): string {
   const l = clamp(Math.floor(Math.log10(flux)), -8, -4);
   return 'ABCMX'[l + 8] + (flux / 10 ** l).toFixed(1);
 }
-
-/** A page that is not the data, such as an error page sent with status 200, must not replace good data. */
-const has = (re: RegExp) => (body: string) => { if (!re.test(body)) throw new Error('The reply was not in the expected form'); };
 
 export async function hamqsl() {
   const { body: xml, at } = await cached('https://www.hamqsl.com/solarxml.php', { feed: 'N0NBH / hamqsl.com', ttl: 3600, check: has(/<solardata/) });
@@ -112,7 +109,7 @@ export async function drap(): Promise<Grid & { valid: string; message: string }>
 }
 
 export async function aurora(): Promise<Grid & { forecast: string; at: (lat: number, lon: number) => number }> {
-  const o = await json(SWPC + 'json/ovation_aurora_latest.json', { feed: 'NOAA OVATION aurora', ttl: 300 });
+  const o = await json(SWPC + 'json/ovation_aurora_latest.json', { feed: 'NOAA OVATION aurora', ttl: 300, check: holds('coordinates', 1) });
   const values: number[] = new Array(181 * 360).fill(0);
   for (const [lon, lat, v] of o.coordinates as [number, number, number][]) values[(lat + 90) * 360 + (((lon + 180) % 360) + 360) % 360] = v;
   return {

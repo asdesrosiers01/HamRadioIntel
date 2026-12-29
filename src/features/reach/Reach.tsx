@@ -48,7 +48,7 @@ function Row({ x, open, toggle, mark }: { x: ReachItem; open: boolean; toggle: (
     <div className="dim">{[x.mode, x.city, Math.round(x.km) + ' km ' + wind(x.bearing)].filter(Boolean).join(', ')}</div>
     <div className="dim">{[x.mark && x.listedUp ? 'Estimate: ' + WORDS[x.result].toLowerCase() + '.' : '', x.listedUp ? '' : 'If it is on: ' + WORDS[x.result].toLowerCase() + '.', x.reason, ...x.notes.filter((n) => n !== x.reason)].filter(Boolean).join(' ')}</div>
     <div className="buttons">
-      {x.two === null ? null : <button type="button" aria-expanded={open} onClick={toggle}>{open ? 'Hide the path' : 'Show the path'}</button>}
+      {x.two === null ? null : <button type="button" aria-expanded={open} aria-label={(open ? 'Hide the path' : 'Show the path') + ' to ' + x.call + ' ' + x.outMhz.toFixed(3)} onClick={toggle}>{open ? 'Hide the path' : 'Show the path'}</button>}
       <select aria-label={'What you found with ' + x.call + ' ' + x.outMhz.toFixed(3)} value={x.mark?.outcome ?? ''} onChange={(e) => mark((e.target.value || null) as Outcome | null)}><option value="">Not tried</option><option value="worked">I worked it</option><option value="heard">I only heard it</option><option value="no">I could not reach it</option></select>
     </div>
     {open ? <Path id={x.id} /> : null}

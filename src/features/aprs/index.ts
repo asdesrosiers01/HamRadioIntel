@@ -6,9 +6,9 @@ import { api, getState } from '../../store.ts';
 import type { ClientFeature } from '../types.ts';
 import { AprsPanel } from './AprsPanel.tsx';
 
-const DIRECT = '#4fd66b';
-const VIA = '#f2b84b';
-const NOT_HEARD = '#9aa4ae';
+const DIRECT = '#2f8cff';
+const VIA = '#ffc94d';
+const NOT_HEARD = '#8a94a0';
 /** Own simple shapes, each drawn in a box of 24 by 24. */
 const SHAPES: Record<Kind, [color: string, path: string]> = {
   car: ['#84b9f3', 'M3 15v-4l4-1 2-4h7l3 4 2 1v4zM5 15a2.5 2.5 0 1 0 5 0zM14 15a2.5 2.5 0 1 0 5 0z'],

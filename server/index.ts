@@ -2,7 +2,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { clearDerived, feedStatus, cached, pruneCache } from './cache.ts';
+import { clearDerived, feedStatus, cached, isJpeg, pruneCache } from './cache.ts';
 import { changes, configWarnings, isConfigured, loadConfig, saveConfig, saveSection, section, station } from './config.ts';
 import { bus, lastPageAt } from './core/exchange.ts';
 import { HttpError, createHost, routesFor } from './core/feature.ts';
@@ -86,7 +86,7 @@ get('geo/:id', (q) => world.rawGeo(String(q.params.id)));
 app.get('/api/night.jpg', async (_req, res) => {
   try {
     const e = await cached('https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=VIIRS_Black_Marble&STYLES=&FORMAT=image/jpeg&CRS=EPSG:3857&BBOX=-20037508.34,-20037508.34,20037508.34,20037508.34&WIDTH=2048&HEIGHT=2048',
-      { feed: 'NASA night lights', ttl: 90 * 86400, binary: true, timeout: 90000 });
+      { feed: 'NASA night lights', ttl: 90 * 86400, binary: true, timeout: 90000, check: isJpeg });
     res.type('jpeg').set('Cache-Control', 'max-age=604800').send(Buffer.from(e.body, 'base64'));
   } catch (e: any) { res.status(502).json({ error: e.message }); }
 });

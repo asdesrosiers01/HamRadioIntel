@@ -70,6 +70,7 @@ export type FetchOptions = {
   accept?: number[];
 };
 
+export const WRONG_FORM = 'The reply was not in the expected form';
 class FetchError extends Error {
   waitMs: number;
   constructor(message: string, waitMs = 60000) { super(message); this.waitMs = waitMs; }
@@ -89,7 +90,8 @@ async function load(url: string, o: FetchOptions): Promise<Entry> {
   if (!res.ok) throw new FetchError('HTTP ' + res.status, waitAfter(res));
   const type = res.headers.get('content-type') ?? '';
   const body = o.binary ? Buffer.from(await res.arrayBuffer()).toString('base64') : await res.text();
-  o.check?.(body);
+  // A fault inside the check means the reply has another form. The engine's own words for that help nobody.
+  try { o.check?.(body); } catch (e) { if (e instanceof SyntaxError || e instanceof TypeError || e instanceof RangeError) throw new Error(WRONG_FORM); throw e; }
   return { at: Date.now(), body, type };
 }
 async function fromDisk(url: string, o: FetchOptions): Promise<Entry | undefined> {
@@ -169,7 +171,16 @@ export async function freshJson<T = any>(url: string, o: FetchOptions): Promise<
   return { data: parseJson<T>(e.body), at: e.at, stale: e.stale };
 }
 /** For check: the reply must be a list of objects. Valid JSON in another form must not replace good data. */
-export const isList = (body: string) => { const v = parseJson(body); if (!Array.isArray(v) || !v.every((x) => x && typeof x === 'object')) throw new Error('The reply was not in the expected form'); };
+export const isList = (body: string) => { const v = parseJson(body); if (!Array.isArray(v) || !v.every((x) => x && typeof x === 'object')) throw new Error(WRONG_FORM); };
+const must = (ok: unknown) => { if (!ok) throw new Error(WRONG_FORM); };
+/** For check: a list of objects, of which the first has these keys. least is 1 where an empty list cannot be right. */
+export const listWith = (keys: readonly string[], least = 0) => (body: string) => { isList(body); const v = parseJson<object[]>(body); must(v.length >= least && (!v.length || keys.every((k) => k in v[0]))); };
+/** For check: an object that holds a list of objects under this key. */
+export const holds = (key: string, least = 0) => (body: string) => { const v = parseJson(body)?.[key]; must(Array.isArray(v) && v.length >= least && v.every((x) => x && typeof x === 'object')); };
+export const matches = (re: RegExp) => (body: string) => must(re.test(body));
+/** For check, on base64: a whole PNG file, and the start of a JPEG file. */
+export const isPng = (body: string) => must(body.startsWith('iVBORw0KGgo') && Buffer.from(body.slice(-24), 'base64').includes('IEND'));
+export const isJpeg = (body: string) => must(body.startsWith('/9j/'));
 export const json = async <T = any>(url: string, o: FetchOptions): Promise<T> => (await freshJson<T>(url, o)).data;
 export const text = async (url: string, o: FetchOptions) => (await cached(url, o)).body;
 

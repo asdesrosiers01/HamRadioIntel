@@ -61,7 +61,7 @@ export function MoonPanel() {
       <dt>Distance loss</dt><dd>{distanceLossDb(moon.distanceKm).toFixed(1)} dB</dd>
       <dt>Echo time</dt><dd>{echoSeconds(moon.distanceKm).toFixed(2)} s</dd>
     </dl>
-    <table className="plain">
+    <table className="plain" aria-label="Doppler and path loss by band">
       <thead><tr><th scope="col">Band</th><th scope="col">Own-echo Doppler, approximate</th><th scope="col">Path loss</th></tr></thead>
       <tbody>{[50, 144, 432].map((mhz) => { const hz = Math.round(dopplerHz(station, station, now, mhz)); return <tr key={mhz}><th scope="row">{mhz} MHz</th><td>{here < 0 ? 'Moon is down' : (hz > 0 ? '+' : '') + hz + ' Hz'}</td><td>{pathLossDb(mhz, moon.distanceKm).toFixed(1)} dB</td></tr>; })}</tbody>
     </table>

@@ -1,7 +1,7 @@
 // VHF/UHF ground-wave coverage from real terrain: radial path profiles over public elevation tiles,
 // 4/3-earth curvature, ground reflection, clutter, and diffraction over the dominant obstruction.
 import { PNG } from 'pngjs';
-import { cached, memo } from './cache.ts';
+import { cached, isPng, memo } from './cache.ts';
 import { section, station } from './config.ts';
 import { D, bearingDeg, destination, distanceKm } from '../shared/geo.ts';
 import { buildingLoss } from '../shared/building.ts';
@@ -14,7 +14,7 @@ function tile(x: number, y: number) {
   const k = x + '/' + y;
   let t = tiles.get(k);
   if (!t) {
-    t = cached(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${Z}/${x}/${y}.png`, { feed: 'AWS terrain tiles', ttl: 90 * 86400, binary: true })
+    t = cached(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${Z}/${x}/${y}.png`, { feed: 'AWS terrain tiles', ttl: 90 * 86400, binary: true, check: isPng })
       .then((e) => PNG.sync.read(Buffer.from(e.body, 'base64')));
     t.catch(() => tiles.delete(k));
     if (tiles.size > 200) tiles.clear();

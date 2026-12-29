@@ -81,7 +81,7 @@ const ON_AIR: LayerDef[] = [
     make: vector([dot('#338ced', 5), tag()], async () => getState().decodes.filter((d) => d.lat !== null).map((d) =>
       pt(d.lon!, d.lat!, { n: d.call, t: d.call, d: lines(d.message, d.snr + ' dB', range({ lat: d.lat!, lon: d.lon! }), ago(d.time)) }))) },
   { id: 'log', name: 'My logbook', group: 'On the air', every: 300, credit: 'Your ADIF file', about: 'Contacts from an imported ADIF log. Import one under Setup.',
-    make: vector([dot(bandColor, 4)], async () => (await api<any[]>('log')).filter((q) => q.lat !== null && q.lon !== null).slice(0, 20000).map((q) =>
+    make: vector([dot(bandColor, 4)], async () => (await api<any[]>('log')).filter((q) => q.lat !== null && q.lon !== null).map((q) =>
       pt(q.lon, q.lat, { b: q.band, t: q.call, d: lines([q.band, q.mode].join(' '), new Date(q.time).toISOString().slice(0, 16).replace('T', ' ') + ' UTC', q.country, range(q)) }))) },
   { id: 'dx', name: 'DX spots', group: 'On the air', every: 60, credit: 'DX Summit', about: 'Latest DX cluster spots. Positions are the centre of the country or call area.',
     make: vector([dot(bandColor, 5), tag()], async () => (await api<any[]>('dx')).map((s) =>
@@ -108,8 +108,8 @@ const ON_AIR: LayerDef[] = [
       pt(r.lon, r.lat, { up: r.up, n: r.call, t: r.call + ' ' + r.mhz.toFixed(4), d: lines(r.city, r.mode + (r.offset ? ', offset ' + (r.offset > 0 ? '+' : '') + r.offset.toFixed(2) + ' MHz' : ''), r.tone && 'Tone ' + r.tone, r.group && r.group + ' ' + r.node, !r.up && 'Listed as off the air', range(r)) })),
     { cluster: true, clusterRadius: 45, clusterMaxZoom: 8 }) },
   { id: 'mesh', name: 'MeshCore nodes', group: 'On the air', every: 3600, credit: 'MeshCore map', about: 'Nodes seen in the last 30 days that share a position on the public MeshCore map, plus contacts from your own radio. Live packets are under Radios.',
-    legend: [{ color: '#338ced', label: 'Companion' }, { color: '#e76624', label: 'Repeater' }, { color: '#00a888', label: 'Room or sensor' }],
-    make: vector(clustered('#474747', dot(['match', ['get', 'y'], 1, '#338ced', 2, '#e76624', '#00a888'], 4.5), 9), async () => {
+    legend: [{ color: '#338ced', label: 'Companion' }, { color: '#e76624', label: 'Repeater' }, { color: '#d5dbe1', label: 'Room or sensor' }],
+    make: vector(clustered('#474747', dot(['match', ['get', 'y'], 1, '#338ced', 2, '#e76624', '#d5dbe1'], 4.5), 9), async () => {
       const [pub, eq] = await Promise.all([api<any[]>('mesh'), api('equipment')]);
       return [...pub, ...eq.mesh.contacts.filter((c: any) => c.lat || c.lon)].map((m) =>
         pt(m.lon, m.lat, { y: m.type, n: m.name, t: m.name || m.key, d: lines(['', 'Companion', 'Repeater', 'Room server', 'Sensor'][m.type], m.mhz && m.mhz + ' MHz, SF' + m.sf + ', ' + m.bw + ' kHz', 'Last advert ' + ago(m.time), range(m)) }));
@@ -132,9 +132,9 @@ const PROPAGATION: LayerDef[] = [
     make: vector([dot('#338ced', 5), tag()], async () => (await api<any[]>('soundings')).map((s) =>
       pt(s.lon, s.lat, { n: s.mufd.toFixed(1), t: s.name, d: lines('MUF ' + s.mufd.toFixed(1) + ' MHz', 'foF2 ' + s.fof2.toFixed(1) + ' MHz', ago(s.time)) }))) },
   { id: 'aurora', name: 'Aurora forecast', group: 'Propagation', every: 300, credit: 'NOAA SWPC OVATION', about: 'Chance of aurora overhead, 30 to 90 minutes ahead.',
-    legend: [{ color: '#0d5c2a', label: '10%' }, { color: '#53c556', label: '50%' }, { color: '#f2b84b', label: '90%' }],
+    legend: [{ color: '#0d5c2a', label: '10%' }, { color: '#53c556', label: '50%' }, { color: '#fff0a8', label: '90%' }],
     make: gridLayer(async () => { const g = await api('aurora'); return { grid: g, note: g.here > 0 ? g.here + '% overhead at your station' : 'None overhead at your station' }; },
-      () => ramp([[4, [13, 92, 42, 60]], [20, [13, 92, 42, 200]], [50, [83, 197, 86, 235]], [90, [242, 184, 75, 255]]])) },
+      () => ramp([[4, [13, 92, 42, 60]], [20, [13, 92, 42, 200]], [50, [83, 197, 86, 235]], [90, [255, 240, 168, 255]]])) },
   { id: 'drap', name: 'D-layer absorption', group: 'Propagation', every: 300, credit: 'NOAA SWPC D-RAP', about: 'HF fadeout from solar flares and protons: frequencies below the value lose at least 1 dB. Blank when the sun is quiet.',
     legend: [{ color: '#5c1f1f', label: '3 MHz' }, { color: '#dc3c3d', label: '15 MHz' }, { color: '#f7b5b0', label: '30 MHz' }],
     make: gridLayer(async () => { const g = await api('drap'); return { grid: g, note: g.message }; }, () => ramp([[2, [92, 31, 31, 120]], [15, [220, 60, 61, 210]], [30, [247, 181, 176, 235]]])) },
@@ -215,9 +215,9 @@ const WEATHER: LayerDef[] = [
     make: vector([dot('#6aabf1', 3)], async () => (await api<any[]>('buoys')).map((b) =>
       pt(b.lon, b.lat, { t: 'Station ' + b.id, d: lines(b.wind !== null && 'Wind ' + b.wind + ' m/s' + (b.windDir !== null ? ' from ' + b.windDir + '°' : ''), b.wave !== null && 'Waves ' + b.wave + ' m', b.pressure !== null && b.pressure + ' hPa', b.air !== null && 'Air ' + b.air + ' °C', b.water !== null && 'Water ' + b.water + ' °C') }))) },
   { id: 'aqi', name: 'Air quality index', group: 'Weather and air', every: 3600, onMove: true, credit: 'Copernicus CAMS via Open-Meteo', about: 'US air quality index for the 12 degree area at the centre of the map. Model values, not monitors.',
-    legend: [{ color: '#0aac23', label: 'Good (50)' }, { color: '#fbb315', label: 'Moderate (100)' }, { color: '#dc3c3d', label: 'Unhealthy (200)' }],
+    legend: [{ color: '#0aac23', label: 'Good (50)' }, { color: '#fbb315', label: 'Moderate (100)' }, { color: '#a3123a', label: 'Unhealthy (200)' }],
     make: gridLayer(async (m) => { const c = m.getCenter(); return { grid: (await api('air?lat=' + c.lat.toFixed(1) + '&lon=' + c.lng.toFixed(1))).aqi }; },
-      () => ramp([[0, [10, 172, 35, 150]], [50, [10, 172, 35, 190]], [100, [251, 179, 21, 210]], [200, [220, 60, 61, 230]]], false)) },
+      () => ramp([[0, [10, 172, 35, 150]], [50, [10, 172, 35, 190]], [100, [251, 179, 21, 210]], [200, [163, 18, 58, 235]]], false)) },
   { id: 'co', name: 'Carbon monoxide', group: 'Weather and air', credit: 'NASA AIRS', about: 'Carbon monoxide about 5.5 km up, latest monthly average.', make: gibs('AIRS_L3_Carbon_Monoxide_500hPa_Volume_Mixing_Ratio_Monthly_Day') },
   { id: 'ch4', name: 'Methane', group: 'Weather and air', credit: 'NASA AIRS', about: 'Methane about 7 km up, latest monthly average. TEMPO does not measure methane, so this comes from the AIRS instrument.', make: gibs('AIRS_L3_Methane_400hPa_Volume_Mixing_Ratio_Monthly_Day') },
   { id: 'no2', name: 'TEMPO nitrogen dioxide', group: 'Weather and air', every: 1800, credit: 'NASA TEMPO', about: 'Traffic and industrial pollution over North America, in daylight.', make: gibs('TEMPO_L3_NO2_Vertical_Column_Troposphere') },

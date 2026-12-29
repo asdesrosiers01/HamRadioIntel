@@ -50,7 +50,7 @@ export function routesFor(app: Express): Routes {
         else if (typeof v === 'string') res.type('json').send(v);
         else res.json(v);
       } catch (e: any) {
-        res.status(e instanceof HttpError ? e.status : method === 'get' ? 502 : 400).json({ error: e?.message ?? String(e) });
+        res.status(e instanceof HttpError ? e.status : method === 'get' ? 502 : 400).json({ error: e instanceof TypeError || e instanceof RangeError ? 'The data could not be read' : e?.message ?? String(e) });
       }
     });
   };

@@ -59,7 +59,7 @@ function Alerts() {
     {here && desktop === 'default' ? <button onClick={() => Notification.requestPermission().then(setDesktop)}>Allow desktop notifications</button> : null}
     {here && desktop === 'denied' ? <p className="dim">This browser blocks desktop notifications. You can allow them in its site settings.</p> : null}
     <details><summary>What is checked</summary>
-      <ul className="list">{n.rules.map((r) => <li key={r.kind}><div className="row"><span>{r.name}</span>{r.state !== 'off' && !n.mutes[r.kind] ? <button onClick={() => act('mute', { kind: r.kind, until: Date.now() + 8 * 3600000 })}>Mute for 8 hours</button> : null}</div>
+      <ul className="list">{n.rules.map((r) => <li key={r.kind}><div className="row"><span>{r.name}</span>{r.state !== 'off' && !n.mutes[r.kind] ? <button onClick={() => act('mute', { kind: r.kind, until: Date.now() + 8 * 3600000 })} aria-label={'Mute for 8 hours: ' + r.name}>Mute for 8 hours</button> : null}</div>
         <small>{RULE_STATE[r.state]}{r.state === 'ok' && r.okAt ? ' ' + hm(r.okAt) : ''}{r.reason ? ': ' + r.reason : ''}</small></li>)}</ul>
       <p className="dim">Checked only while a page is open, and for 10 minutes after.{n.quiet ? ' Quiet hours are on now.' : ''}</p>
       <button onClick={() => act('test')}>Send a test alert</button>

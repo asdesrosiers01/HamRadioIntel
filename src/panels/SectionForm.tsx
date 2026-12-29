@@ -36,9 +36,9 @@ export function SectionForm({ section: s }: { section: Section }) {
     try { await saveSection(s.id, patch); setDraft({}); setMsg({ text: 'Saved.' }); } catch (e: any) { setMsg({ text: e.message, bad: true }); }
   };
   if (!saved) return null;
-  return <form className="section" onSubmit={(e) => { e.preventDefault(); save(); }}>
+  return <form className="section" role="group" aria-label={s.title} onSubmit={(e) => { e.preventDefault(); save(); }}>
     {s.note ? <p className="dim">{s.note}</p> : null}
     {s.fields.map((f) => <Input key={f.key} f={f} value={draft[f.key] ?? saved[f.key]} onChange={(v) => { setDraft({ ...draft, [f.key]: v }); setMsg({ text: '' }); }} />)}
-    <div className="buttons"><button className="primary" disabled={!Object.keys(draft).length}>Save</button><span role="status" className={msg.bad ? 'err' : ''}>{msg.text}</span></div>
+    <div className="buttons"><button className="primary" aria-label={'Save ' + s.title} disabled={!Object.keys(draft).length}>Save</button><span role="status" className={msg.bad ? 'err' : ''}>{msg.text}</span></div>
   </form>;
 }
