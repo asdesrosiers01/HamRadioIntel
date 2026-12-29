@@ -35,7 +35,7 @@ Run these in the program folder on the server:
 - **A restart of the server logs everyone out.** At most 50 browsers can be logged in; the oldest is logged out first.
 - After a wrong password you wait 1 second, then 2, 4 and so on, up to 15 minutes. The wait is the same for everyone, because there is one password.
 - After 100 wrong passwords in a row, login is locked until you run `npm run set-password`. Browsers already logged in keep working.
-- From another device, login works only over HTTPS.
+- From another device, login works only over HTTPS: through [Tailscale](tailscale.md), or from the server itself with `HRI_TLS_CERT` and `HRI_TLS_KEY`, as in a [container](docker.md).
 - After a logout, live updates in another tab can go on for up to 25 seconds.
 
 ## Limits

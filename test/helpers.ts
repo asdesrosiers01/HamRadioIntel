@@ -48,7 +48,7 @@ export type StartOptions = {
 export type Reply = { status: number; headers: http.IncomingHttpHeaders; body: string; json: any };
 export type LiveEvent = { event: string; data: any };
 
-const STARTED = /HamRadioIntel: http:\/\/\S+:(\d+)/;
+const STARTED = /HamRadioIntel: https?:\/\/\S+:(\d+)/;
 const running = new Set<ChildProcess>();
 process.on('exit', () => { for (const c of running) c.kill(); });
 

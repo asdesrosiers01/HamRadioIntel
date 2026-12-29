@@ -1,0 +1,39 @@
+# HamRadioIntel on a home server or NAS. Read docs/docker.md first: the folders below must exist.
+# Never forward this port on your router. The program must not be open to the Internet.
+services:
+  hamradiointel:
+    image: node:24-bookworm-slim
+    container_name: hamradiointel
+    restart: unless-stopped
+    working_dir: /app
+    # Makes a certificate on the first start and keeps it after that.
+    command: ["sh", "-c", "node scripts/make-cert.ts && exec node server/index.ts"]
+    ports:
+      - "7373:7373"
+    environment:
+      TZ: Etc/UTC
+      # The address you type in the browser: names or IPv4 addresses, separated by commas, without the port.
+      HRI_ALLOWED_HOSTS: "192.0.2.10"
+      HRI_HOST: "0.0.0.0"
+      HRI_DATA_DIR: /data
+      HRI_CONFIG: /config/station.local.json
+      HRI_TLS_CERT: /data/tls/cert.pem
+      HRI_TLS_KEY: /data/tls/key.pem
+    volumes:
+      # Change the part before each colon to your own folder.
+      - /srv/hamradiointel/app:/app:ro
+      - /srv/hamradiointel/data:/data
+      - /srv/hamradiointel/config:/config
+    read_only: true
+    tmpfs: ["/tmp"]
+    init: true
+    cap_drop: ["ALL"]
+    cap_add: ["DAC_OVERRIDE"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('https').get({host:'127.0.0.1',port:7373,path:'/api/access',rejectUnauthorized:false},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
+      retries: 3

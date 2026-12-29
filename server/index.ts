@@ -1,5 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import https from 'node:https';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { clearDerived, feedStatus, cached, isJpeg, pruneCache } from './cache.ts';
@@ -24,6 +25,8 @@ import type { AlertSettings } from '../shared/builtin.ts';
 
 const HOST = process.env.HRI_HOST ?? '127.0.0.1';
 const PORT = Number(process.env.HRI_PORT ?? 7373);
+/** Set both to answer over HTTPS. npm run make-cert makes the two files. */
+const [CERT, KEY] = [process.env.HRI_TLS_CERT, process.env.HRI_TLS_KEY];
 const app = express();
 app.disable('x-powered-by');
 app.use((_req, res, next) => {
@@ -141,13 +144,21 @@ changes.on('change', (keys: Set<string>) => {
 bus.on('page', () => { void notices.tick(); });
 
 // Listen first: a second copy must stop here, before it opens a radio that the first one is using.
-const server = app.listen(PORT, HOST, (e?: Error) => {
+const started = (e?: Error) => {
   if (e) { console.error('Could not start: ' + e.message); process.exit(1); }
   const port = (server.address() as AddressInfo).port;
-  console.log('HamRadioIntel: http://' + (HOST === '0.0.0.0' ? 'localhost' : HOST) + ':' + port + (existsSync(dist) ? '' : ' (API only; run npm run build for the map)'));
+  console.log('HamRadioIntel: ' + (CERT ? 'https' : 'http') + '://' + (HOST === '0.0.0.0' ? 'localhost' : HOST) + ':' + port + (existsSync(dist) ? '' : ' (API only; run npm run build for the map)'));
   restartEquipment();
   host.start();
   void notices.start();
   void pruneCache();
   setInterval(() => { void pruneCache(); }, 86400000).unref();
-});
+};
+function listen() {
+  if (!CERT && !KEY) return app.listen(PORT, HOST, started);
+  // Never fall back to plain HTTP: the password would cross the network unprotected.
+  if (!CERT || !KEY) throw new Error('set both HRI_TLS_CERT and HRI_TLS_KEY, or neither');
+  return https.createServer({ cert: readFileSync(CERT), key: readFileSync(KEY) }, app).once('error', started).listen(PORT, HOST, () => started());
+}
+let server: ReturnType<typeof listen>;
+try { server = listen(); } catch (e: any) { started(e); throw e; }

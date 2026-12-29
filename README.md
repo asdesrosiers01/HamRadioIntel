@@ -63,6 +63,7 @@ The side panel has seven tabs:
 | [Moon and meteors](docs/astro.md) | Moonbounce windows and meteor showers |
 | [Password login](docs/access.md) | Needed before any other device can open the map |
 | [Tailscale](docs/tailscale.md) | The map on your phone or another computer |
+| [Container](docs/docker.md) | The map on a home server or NAS that is always on |
 
 ## Alerts
 
@@ -148,7 +149,7 @@ Do not use this program for navigation or to protect life or property.
 
 ## Privacy and security
 
-- Without a password, the server answers only to a browser on the same computer, and not to pages of other websites. To open it to other devices, first run `npm run set-password`, then follow the [Tailscale guide](docs/tailscale.md). Those steps are untested. Never open the program to the Internet. The login has had no independent security review.
+- Without a password, the server answers only to a browser on the same computer, and not to pages of other websites. To open it to other devices, first run `npm run set-password`, then follow the [Tailscale guide](docs/tailscale.md), which is untested, or the [container guide](docs/docker.md). Never open the program to the Internet. The login has had no independent security review.
 - Your settings, logbook, nets, radio plan, alerts, login data and cached data stay in `config/station.local.json` and `data/`. No callsign from your log is sent anywhere.
 
 What other services receive, besides your network address:

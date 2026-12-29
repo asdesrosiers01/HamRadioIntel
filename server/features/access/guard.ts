@@ -2,6 +2,7 @@
 // index.ts calls mountGuard before the JSON parser and every route.
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import net from 'node:net';
+import type { TLSSocket } from 'node:tls';
 import { section } from '../../config.ts';
 import type { Settings } from '../../../shared/features/access.ts';
 import { FAILURES_FILE, passwordMatches, readPassword, type PasswordState } from './password.ts';
@@ -14,7 +15,8 @@ const last = (v: unknown) => String(v ?? '').split(',').at(-1)!.trim();
 
 /** The other end is a program on this computer. That can be a proxy such as Tailscale Serve, so it proves nothing more. */
 const fromHere = (req: Request) => /^(::ffff:)?127\.|^::1$/.test(req.socket.remoteAddress ?? '');
-const overHttps = (req: Request) => fromHere(req) && last(req.headers['x-forwarded-proto']).toLowerCase() === 'https';
+/** Either this server holds the certificate itself, or a proxy on this computer says that it does. */
+const overHttps = (req: Request) => (req.socket as TLSSocket).encrypted === true || (fromHere(req) && last(req.headers['x-forwarded-proto']).toLowerCase() === 'https');
 const passedOn = (req: Request) => Object.keys(req.headers).some((h) => h === 'forwarded' || h.startsWith('x-forwarded-') || h.startsWith('tailscale-'));
 /** A page on this computer, not passed on by a proxy that says so. */
 const local = (req: Request) => fromHere(req) && LOOPBACK.has(hostOf(req)) && !passedOn(req);
