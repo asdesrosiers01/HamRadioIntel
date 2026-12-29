@@ -4,7 +4,7 @@
 
 1. **Foundation.** Shared parts and an empty place for each feature. Built.
 2. **Nine features, side by side.** Each changes only its own files: aprs, balloons, hazards, nets, astro, dxneeded, logging, privileges, access. Built.
-   Added later: planner, reach, emergency, offline.
+   Added later: planner, reach, emergency, offline, activation.
 3. **Integration.** Done, in this order: privileges, access, logging, aprs, balloons, hazards, nets, astro, dxneeded.
 
 ## The foundation

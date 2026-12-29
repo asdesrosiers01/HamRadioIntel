@@ -22,8 +22,8 @@ Every item is a layer you can switch on or off.
 
 | Group | Layers |
 |---|---|
-| On the air | Your station, who hears you, signals from your area, WSJT-X decodes, your logbook, DX spots, needed stations, POTA, SOTA (partial), activity heat map, NCDXF beacons, repeaters, APRS, MeshCore nodes |
-| Propagation | HF coverage from your station, MUF, ionosondes, aurora (OVATION), D-layer absorption, VHF/UHF terrain coverage, tropospheric ducting |
+| On the air | Your station, who hears you, signals from your area, WSJT-X decodes, your logbook, DX spots, needed stations, POTA, parks near you, SOTA (partial), activity heat map, NCDXF beacons, repeaters, APRS, MeshCore nodes |
+| Propagation | HF coverage from your station or a planned park, MUF, ionosondes, aurora (OVATION), D-layer absorption, VHF/UHF terrain coverage, tropospheric ducting |
 | Sky | Day and night, sun and moon with moonrise/moonset line, ISS, amateur satellites, Starlink, balloons |
 | Weather and air | Radar, lightning, infrared clouds, forecast smoke, smoke seen by satellite, satellite heat spots, hurricanes and tracks, US severe alerts, ocean buoys, air quality, carbon monoxide, methane, TEMPO nitrogen dioxide and formaldehyde |
 | Awareness | Aircraft, carrier strike groups, disasters, earthquakes, submarine cables, shipping lanes, ocean air routes, strategic straits, population density |
@@ -35,7 +35,7 @@ The side panel has seven tabs:
 |---|---|
 | Now | Active alerts, hazards near you, nets on now, stations worth working, and headlines |
 | Conditions | Band conditions, a 24-hour outlook, and a planner for one place |
-| Spots | Who is on the air, and which stations you need |
+| Spots | Who is on the air, which stations you need, and a planner for park activations |
 | Sky | Satellite passes, balloons, moonbounce and meteor showers |
 | Nets | Your nets, the spotter outlook, and repeaters you can reach |
 | Radios | Connected equipment and data sources |
@@ -48,6 +48,7 @@ The side panel has seven tabs:
 | Guide | About |
 |---|---|
 | [Path planner](docs/planner.md) | The best band and hour for one place, and what another antenna would change |
+| [Park activations](docs/activation.md) | The best bands, times and repeaters for a visit to a park, with a card to take along |
 | [Needed DX](docs/dxneeded.md) | Stations on the air that would give you a new country, state or grid |
 | [Tuning](docs/privileges.md) | Click-to-tune inside the segments of your US licence class |
 | [Logging programs](docs/logging.md) | Contacts from WSJT-X, JTDX, N1MM Logger+ and N3FJP |
@@ -161,6 +162,7 @@ What other services receive, besides your network address:
 | Map, lightning and smoke image servers | The area you are viewing, straight from your browser, and the address of this page. Over Tailscale that is the full name of the computer and your tailnet |
 | AWS Terrain Tiles, for VHF/UHF coverage and simplex range | The map squares around your station, each roughly 60 km wide |
 | AWS Terrain Tiles, for repeater reach and the emergency view | A fixed block of squares around yours, each roughly 15 km wide |
+| AWS Terrain Tiles, when you press **Check repeaters** for a park | The same kind of block around the place you plan for |
 | adsb.lol and OpenSky, for aircraft | The middle of the map you are viewing, rounded to 1 degree |
 | Open-Meteo, for air quality | Points around the middle of the map you are viewing |
 | APRS-IS, only if you turn it on | Your callsign, your location rounded to 0.1 degree, and a distance, as plain text |

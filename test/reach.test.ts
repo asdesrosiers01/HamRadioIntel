@@ -5,7 +5,7 @@ import { PNG } from 'pngjs';
 import { bothWays, cleanList, coversBand, edgeLoss, freeSpace, margins, surroundingsLoss, terrainLoss, weakestFm, wordFor, type Profile, type ReachDetail, type ReachReply } from '../shared/reach.ts';
 import { buildingLoss, launchSlope, wallLoss, type Building } from '../shared/building.ts';
 import { mobileLoss, terrainExtra } from '../server/coverage.ts';
-import { block } from '../server/features/reach/terrain.ts';
+import { block } from '../server/terrain.ts';
 import { assertPrivate, startServer, STATION, type Fixture, type StartOptions, type TestServer } from './helpers.ts';
 
 const close = (a: number, b: number, by = 0.01, what = '') => assert.ok(Math.abs(a - b) <= by, what + ' ' + a + ' is not ' + b);

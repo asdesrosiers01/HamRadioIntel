@@ -7,7 +7,7 @@ import { REPEATER, bandOfReach, bothWays, cleanList, coversBand, freeSpace, limi
 import { buildingLoss, launchSlope } from '../../../shared/building.ts';
 import type { BuildingSettings, Settings } from '../../../shared/features/reach.ts';
 import { OUTCOMES, setMark, withMarks } from './marks.ts';
-import { block, highest, prepare, profile } from './terrain.ts';
+import { block, prepare, profilesTo } from '../../terrain.ts';
 
 const MOST = 300;
 type Mine = { lat: number; lon: number; heightM: number; gear: Record<'2m' | '70cm', MyGear>; house: BuildingSettings; assumed: string[] };
@@ -27,14 +27,6 @@ function mine(): Mine {
   return { lat: s.lat, lon: s.lon, heightM: a ? (a.heightM + (a.endHeightM ?? a.heightM)) / 2 : 2, gear: both, house: section<BuildingSettings>('reach-building'), assumed };
 }
 
-const searchM = (l: Listing) => (l.place === 'rough' ? 1000 : 300);
-/** The two places where the repeater may stand, with the ground on the way. */
-async function profiles(me: Mine, l: Listing): Promise<Profile[]> {
-  const top = await highest(l, searchM(l));
-  // Under 250 m the formulas mean nothing, so such a point is left out.
-  return Promise.all([l, top].filter((p) => distanceKm(me, p) >= 0.25).map((p) => profile(me, p)));
-}
-
 async function judge(me: Mine, l: Listing, set: Settings): Promise<ReachItem> {
   const { place, placeNote, up, ...rest } = l;
   const base = { ...rest, listedUp: up, km: distanceKm(me, l), bearing: bearingDeg(me, l), limit: 'equal' as const, hearDb: null, workDb: null, two: null,
@@ -43,7 +35,7 @@ async function judge(me: Mine, l: Listing, set: Settings): Promise<ReachItem> {
   if (place === 'none') return none(placeNote);
   if (base.km < 0.25) return place === 'good' ? { ...base, result: 'should', reason: 'Very close.' } : none('Too close to judge from a rough location.');
   let paths: Profile[];
-  try { paths = await profiles(me, l); } catch { return none('Terrain data is missing.'); }
+  try { paths = await profilesTo(me, l); } catch { return none('Terrain data is missing.'); }
   const band = bandOfReach(l.outMhz)!;
   const mhz = (l.outMhz + l.inMhz) / 2;
   const around = surroundingsLoss(me.heightM, set.surroundings, mhz);
@@ -103,7 +95,7 @@ async function detail(id: string): Promise<ReachDetail> {
   const l = list.find((x) => x.id === id);
   if (!item || !l) throw new HttpError(404, 'That repeater is not in the list');
   if (item.two === null) return { item, assumed: me.assumed, profile: null };
-  const p = (await profiles(me, l)).at(-1)!;
+  const p = (await profilesTo(me, l)).at(-1)!;
   const d = p.km[p.km.length - 1];
   const mhz = (l.outMhz + l.inMhz) / 2;
   const a = p.m[0] + surroundingsLoss(me.heightM, set.surroundings, mhz).height;

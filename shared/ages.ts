@@ -46,7 +46,7 @@ export const LIMITS: Readonly<Record<string, Rule>> = {
   radar: { routes: ['radar'], hours: 1 }, cloudE: { routes: ['gibs'], hours: 1 }, cloudW: { routes: ['gibs'], hours: 1 }, cloudH: { routes: ['gibs'], hours: 1 },
   alerts: { routes: ['alerts'], hours: 1 }, lightning: { routes: ['hazards/lightning'], feeds: ['NOAA lightning times'], hours: 1 },
   drap: { routes: ['drap'], hours: 1 }, aurora: { routes: ['aurora'], hours: 1 },
-  sondes: { routes: ['soundings'], hours: 2 }, muf: { routes: ['geo/muf'], hours: 2 },
+  actcover: { routes: ['activation/grid'], feeds: ['NOAA 10.7 cm flux', 'KC2G / GIRO ionosondes'], hours: 6 }, sondes: { routes: ['soundings'], hours: 2 }, muf: { routes: ['geo/muf'], hours: 2 },
   prop: { routes: ['prop/grid'], feeds: ['NOAA 10.7 cm flux', 'KC2G / GIRO ionosondes'], hours: 6 },
   buoys: { routes: ['buoys'], hours: 6 }, aqi: { routes: ['air'], hours: 6 }, duct: { routes: ['ducting'], hours: 6 }, smoke: { routes: ['hazards/smoke'], hours: 6 },
   storms: { routes: ['eonet', 'nhc'], hours: DAY }, no2: { routes: ['gibs'], hours: DAY }, hcho: { routes: ['gibs'], hours: DAY },
@@ -58,7 +58,7 @@ export const LIMITS: Readonly<Record<string, Rule>> = {
   cq: { routes: ['geo/cq'] }, itu: { routes: ['geo/itu'] }, co: { routes: ['gibs'] }, ch4: { routes: ['gibs'] }, people: { routes: ['gibs'] },
 };
 /** Made on this computer, or already showing the age of each thing they draw. */
-export const LOCAL: readonly string[] = ['station', 'decodes', 'log', 'beacons', 'night', 'sunmoon', 'airways', 'choke', 'grid', 'borders', 'aprs', 'balloons', 'needed'];
+export const LOCAL: readonly string[] = ['station', 'decodes', 'log', 'beacons', 'night', 'sunmoon', 'airways', 'choke', 'grid', 'borders', 'aprs', 'balloons', 'needed', 'actparks'];
 /** Pictures that the browser loads from the Internet itself. */
 export const WEB: readonly string[] = ['radar', 'cloudE', 'cloudW', 'cloudH', 'no2', 'hcho', 'co', 'ch4', 'people', 'lightning', 'smoke'];
 

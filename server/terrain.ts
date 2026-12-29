@@ -1,9 +1,9 @@
 // Ground heights along a path, from public elevation tiles. The tiles asked for depend only on the tile the station
 // is in and the radius, never on the paths, because the set along the paths would give the station's position away.
 import { PNG } from 'pngjs';
-import { cached, isPng } from '../../cache.ts';
-import { D, bearingDeg, destination, distanceKm, type LatLon } from '../../../shared/geo.ts';
-import type { Profile } from '../../../shared/reach.ts';
+import { cached, isPng } from './cache.ts';
+import { D, bearingDeg, destination, distanceKm, type LatLon } from '../shared/geo.ts';
+import type { Listing, Profile } from '../shared/reach.ts';
 
 const Z = 11;
 const N = 2 ** Z;
@@ -85,4 +85,11 @@ export async function highest(p: LatLon, withinM: number): Promise<LatLon> {
   for (let r = step; r <= withinM + 1; r += step) for (let k = 0; k < 16; k++) points.push(destination(p, k * 22.5, r / 1000));
   const h = await ground(points);
   return points[h.indexOf(Math.max(...h))];
+}
+const searchM = (l: Listing) => (l.place === 'rough' ? 1000 : 300);
+/** The two places where a repeater may stand, with the ground on the way. */
+export async function profilesTo(from: LatLon, l: Listing): Promise<Profile[]> {
+  const top = await highest(l, searchM(l));
+  // Under 250 m the formulas mean nothing, so such a point is left out.
+  return Promise.all([l, top].filter((p) => distanceKm(from, p) >= 0.25).map((p) => profile(from, p)));
 }
