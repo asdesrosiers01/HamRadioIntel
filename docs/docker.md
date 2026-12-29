@@ -15,6 +15,8 @@ For a home server or NAS that is always on. Other devices at home then open the 
 7. **Set the password.** Open a console in the container and run `node scripts/set-password.ts`. Until then the map answers no other device.
 8. **Open `https://` and the address, with `:7373`.**
 
+**"All predefined address pools have been fully subnetted"** means that Docker has no room for another network. Add `network_mode: bridge` to the service, so that it uses the network that is already there.
+
 ## The browser warning
 
 The server makes its own certificate on the first start, so the browser warns that it does not know who issued it. The connection is encrypted, but the browser cannot confirm that it reached your server. To remove the warning, install `data/tls/cert.pem` as trusted on your device, or use [Tailscale](tailscale.md).
