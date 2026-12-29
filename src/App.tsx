@@ -10,7 +10,7 @@ import { Banner } from './features/offline/Banner.tsx';
 import type { SlotId } from './features/types.ts';
 import { WEB, asOf, oldText } from '../shared/ages.ts';
 import { startNotify } from './notify.ts';
-import { closeToast, connectLive, disconnectLive, getState, loadConfig, setState, useApi, useNow, useStore, type LayerStatus, type State } from './store.ts';
+import { closeToast, connectLive, disconnectLive, getState, loadConfig, setState, toast, useApi, useNow, useStore, type LayerStatus, type State } from './store.ts';
 import { BANDS, Conditions } from './panels/Conditions.tsx';
 import { Passes, usePasses, useSatellites } from './panels/Passes.tsx';
 import { Radios, Spots } from './panels/Activity.tsx';
@@ -137,7 +137,7 @@ function MapTools() {
   const { base, globe, band, vband, layers } = useStore((s) => s);
   const uses = (k: 'band' | 'vband') => LAYERS.some((l) => layers[l.id] && l.uses?.includes(k));
   return <div className="tools">
-    <select aria-label="Base map" value={base} onChange={(e) => setState({ base: e.target.value as State['base'] })}><option value="dark">Dark map</option><option value="earth">Earth from space</option><option value="streets">Streets</option></select>
+    <select aria-label="Base map" value={base} onChange={(e) => { const next = e.target.value as State['base']; setState({ base: next }); if (next === 'saved' && !getState().packs.length) toast('No area is saved yet. You can save one under Setup, Ready for offline.'); }}><option value="dark">Dark map</option><option value="earth">Earth from space</option><option value="streets">Streets</option><option value="saved">Saved areas</option></select>
     <button aria-pressed={globe} onClick={() => setState({ globe: !globe })}>Globe</button>
     <button onClick={() => { const s = getState().station; if (s) flyTo(s.lat, s.lon, 8); }}>Go to station</button>
     {uses('band') ? <select aria-label="HF band" value={band} onChange={(e) => setState({ band: e.target.value })}>{BANDS.map((b) => <option key={b}>{b}</option>)}</select> : null}

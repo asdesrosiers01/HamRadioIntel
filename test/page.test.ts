@@ -18,7 +18,7 @@ class Stream extends EventTarget {
   send(event: string, data: unknown) { this.dispatchEvent(new MessageEvent(event, { data: JSON.stringify(data) })); }
 }
 let asked: string[] = [];
-const answers: Record<string, unknown> = { equipment: { mesh: { packets: [] } }, notices: { active: [] }, offline: { net: { state: 'online', lastOkAt: 1 } }, config: { station: { callsign: 'N0CALL', settings: {} }, configured: true, warnings: [] } };
+const answers: Record<string, unknown> = { equipment: { mesh: { packets: [] } }, notices: { active: [] }, offline: { net: { state: 'online', lastOkAt: 1 }, packs: [], job: null }, config: { station: { callsign: 'N0CALL', settings: {} }, configured: true, warnings: [] } };
 const later = globalThis.setTimeout;
 Object.assign(globalThis, {
   window: globalThis, innerWidth: 1200, EventSource: Stream, document: { hidden: false },
@@ -111,9 +111,9 @@ test('the page knows what it heard last, and that the program or the Internet is
   globalThis.fetch = usual;
   now().open();
   assert.deepEqual([store.getState().lost, back], [null, 1]);
-  now().send('offline', { net: { state: 'offline', lastOkAt: 1 } });
+  now().send('offline', { net: { state: 'offline', lastOkAt: 1 }, packs: [], job: null });
   assert.equal(back, 1);
-  now().send('offline', { net: { state: 'online', lastOkAt: 2 } });
+  now().send('offline', { net: { state: 'online', lastOkAt: 2 }, packs: [], job: null });
   assert.equal(back, 2);
   store.onBack.delete(count);
 }));

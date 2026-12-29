@@ -7,7 +7,7 @@ import { planTune, type Licence } from '../shared/privileges.ts';
 import type { SlotId } from './features/types.ts';
 import { routeKey, type LayerAge, type Reply, type StaleList } from '../shared/ages.ts';
 import type { NetState } from '../shared/net.ts';
-import type { OfflineState } from '../shared/features/offline.ts';
+import type { Job, OfflineState, Pack } from '../shared/features/offline.ts';
 
 /** What was last heard from each address, for the age of the layers drawn from it. */
 export const replies = new Map<string, Reply>();
@@ -65,7 +65,7 @@ export type State = {
   layers: Record<string, boolean>;
   status: Record<string, LayerStatus>;
   opacity: Record<string, number>;
-  base: 'dark' | 'earth' | 'streets';
+  base: 'dark' | 'earth' | 'streets' | 'saved';
   globe: boolean;
   wall: boolean;
   band: string;
@@ -77,6 +77,9 @@ export type State = {
   toasts: Toast[];
   /** Whether the program can reach the Internet. */
   net: NetState | null;
+  /** Map areas saved on the computer of the program, and the one being saved. */
+  packs: Pack[];
+  job: Job | null;
   /** Set while the program does not answer this page. contact is 0 if it never did. */
   lost: { since: number; contact: number } | null;
 };
@@ -88,7 +91,7 @@ try { saved = JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { /* first 
 let state: State = {
   station: null, settings: {}, warnings: [], configured: true, tab: 'now', side: innerWidth > 1000, notices: null, layers: saved.layers ?? DEFAULTS, status: {}, opacity: saved.opacity ?? {},
   base: saved.base ?? 'dark', globe: saved.globe ?? false, wall: false, band: saved.band ?? '20m', vband: saved.vband ?? '2m', mode: saved.mode ?? 'FT8',
-  equipment: {}, decodes: [], packets: [], toasts: [], net: null, lost: null,
+  equipment: {}, decodes: [], packets: [], toasts: [], net: null, packs: [], job: null, lost: null,
 };
 const subs = new Set<() => void>();
 export const getState = () => state;
@@ -238,9 +241,9 @@ onLive('open', () => {
   loadNotices();
   api<OfflineState>('offline').then(applyNet).catch(() => {});
 });
-function applyNet(r: OfflineState) {
+export function applyNet(r: OfflineState) {
   const returned = state.net?.state === 'offline' && r.net.state === 'online';
-  setState({ net: r.net });
+  setState({ net: r.net, packs: same(r.packs, state.packs) ? state.packs : r.packs, job: r.job });
   if (returned) back();
 }
 onLive('offline', applyNet);

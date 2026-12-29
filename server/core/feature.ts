@@ -11,9 +11,16 @@ export class HttpError extends Error {
   status: number;
   constructor(status: number, text: string) { super(text); this.status = status; }
 }
+/** Return this from a route to send bytes instead of JSON. */
+export class Raw {
+  body: Buffer;
+  headers: Record<string, string>;
+  status: number;
+  constructor(body: Buffer, headers: Record<string, string> = {}, status = 200) { this.body = body; this.headers = headers; this.status = status; }
+}
 type Handler = (req: Request) => unknown;
 /**
- * Paths are under /api/. A route returns plain data, sent as JSON; a string is sent as JSON text already made.
+ * Paths are under /api/. A route returns plain data, sent as JSON; a string is sent as JSON text already made, and Raw as it is.
  * X-HRI-Stale lists the sources of which an old copy was used, each with the time it was fetched.
  * On GET, null or undefined means 404. A thrown Error gives 502 on GET and 400 on POST and PUT.
  */
@@ -51,6 +58,7 @@ export function routesFor(app: Express): Routes {
         // Always sent. A browser that revalidates its copy would otherwise keep the header of an earlier reply.
         res.set(STALE_HEADER, staleHeader(stale));
         if (v === null || v === undefined) { if (method === 'get') res.status(404).json({ error: 'Not found' }); else res.json({ ok: true }); }
+        else if (v instanceof Raw) res.status(v.status).set(v.headers).end(v.body);
         else if (typeof v === 'string') res.type('json').send(v);
         else res.json(v);
       } catch (e: any) {

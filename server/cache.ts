@@ -92,7 +92,7 @@ function waitAfter(res: globalThis.Response): number {
 
 const cutOff = (e: any): never => { throw new FetchError(e?.message ?? String(e), 60000, true); };
 async function load(url: string, o: FetchOptions): Promise<Entry> {
-  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(o.timeout ?? 30000) }).catch((e) => { net.seen(url, false); return cutOff(e); });
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(o.timeout ?? 30000) }).catch((e) => { net.seen(url, false, e); return cutOff(e); });
   net.seen(url, true);
   if (o.accept?.includes(res.status)) return { at: Date.now(), body: '', type: '', status: res.status };
   if (!res.ok) throw new FetchError('HTTP ' + res.status, waitAfter(res));

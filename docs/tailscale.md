@@ -25,7 +25,7 @@
 
 - Never use `tailscale funnel`. It opens the program to the whole Internet. The program refuses requests that Tailscale marks as coming through Funnel.
 - Keep `HRI_HOST` at `127.0.0.1`, its default.
-- The servers that send map images and fonts to your browser see the address of the page, so they learn the name of the computer and of your tailnet. OpenStreetMap requires this.
+- The servers that send map images to your browser see the address of the page, so they learn the name of the computer and of your tailnet. OpenStreetMap requires this.
 - Alerts pop up only in browsers where you turned them on.
 
 | Message | Do this |

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Map as MlMap, NavigationControl, Popup, ScaleControl, setWorkerUrl, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import { drawSaved, effectiveBase } from '../features/offline/savedMap.ts';
 import { tuneCheck } from '../features/privileges/TuneButton.tsx';
 import { getState, onBack, onLive, replies, setState, subscribe, tuneRig, type LayerStatus, type State } from '../store.ts';
 import { LOCAL, WEB, layerAge } from '../../shared/ages.ts';
@@ -173,9 +174,10 @@ export function MapView() {
       const p = prev;
       if (s === p) return;
       prev = s;
-      if (!p || s.base !== p.base || s.wall !== p.wall) {
-        const base = s.wall ? 'earth' : s.base;
-        for (const l of ['base-land', 'base-coast', 'base-lakes']) map.setLayoutProperty(l, 'visibility', base === 'dark' ? 'visible' : 'none');
+      if (!p || s.base !== p.base || s.wall !== p.wall || s.net !== p.net || s.packs !== p.packs) {
+        const base = effectiveBase(s);
+        drawSaved(map, base === 'saved' ? s.packs : []);
+        for (const l of ['base-land', 'base-coast', 'base-lakes']) map.setLayoutProperty(l, 'visibility', base === 'dark' || base === 'saved' ? 'visible' : 'none');
         for (const l of ['earth', 'streets']) map.setLayoutProperty('base-' + l, 'visibility', base === l ? 'visible' : 'none');
       }
       if (!p || s.globe !== p.globe || s.wall !== p.wall) map.setProjection({ type: s.globe && !s.wall ? 'globe' : 'mercator' });

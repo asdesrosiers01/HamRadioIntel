@@ -4,7 +4,7 @@
 
 1. **Foundation.** Shared parts and an empty place for each feature. Built.
 2. **Nine features, side by side.** Each changes only its own files: aprs, balloons, hazards, nets, astro, dxneeded, logging, privileges, access. Built.
-   Added later: planner, reach, emergency.
+   Added later: planner, reach, emergency, offline.
 3. **Integration.** Done, in this order: privileges, access, logging, aprs, balloons, hazards, nets, astro, dxneeded.
 
 ## The foundation
@@ -34,6 +34,8 @@ Rules that are easy to miss:
 - A feature restarts when a setting it names changes. Name single fields, such as `aprs.host`, if it holds a connection.
 - A feature can have several settings sections, each with its own group under Setup.
 - Panels get live events with `onLive` from `src/store.ts`, layers with `events`. All share one stream.
+- `cached()` records each old copy it returns, and the reply names it in `X-HRI-Stale`. A new map layer needs a line in `shared/ages.ts`.
+- Only `server/features/offline/packs.ts` may fetch map tiles, and only when the user presses a button.
 - `exchange.aprsBalloons` says whether APRS could listen. An empty list alone does not mean "no balloons".
 
 The contracts are described where they are defined: `shared/sections.ts`, `shared/notices.ts`, `server/core/`, `server/adif.ts`, `src/features/types.ts` and `test/helpers.ts`.
@@ -67,6 +69,7 @@ A test checks these rules:
 | Club Log, QRZ and LoTW over the network | They need accounts. Files you downloaded are read instead. |
 | country-files.com | Its robots.txt blocks AI agents. An MIT-licensed copy of the file is used. |
 | aprs.fi data, WSJT-X and Dire Wolf code | Terms or licences do not fit. |
+| tile.openstreetmap.org, for saved areas | Its policy bans offline use and prefetching. OpenFreeMap allows it within limits. |
 | JPL Horizons | It asks for contact details, and is not needed. |
 | KISS over a USB serial port | Opening a port can key some radio interfaces. TCP only. |
 
@@ -97,5 +100,6 @@ SondeHub is built but off. Its operators object to apps written by AI, so ask th
 ## Not verified
 
 - No real radio, logger, TNC, APRS server, SondeHub feed or remote access has been tested.
+- No full map area has been downloaded from OpenFreeMap, and the network was only lost in a test.
 - The alert limits have not been compared with real days.
 - The lightning image was transparent where there was no lightning in the images looked at. Whether its time marks the end of the 15 minutes is not known.

@@ -57,7 +57,7 @@ The side panel has seven tabs:
 | [Nets](docs/nets.md) | Your net list, reminders and the spotter outlook |
 | [Keyboard, screen reader and colour](docs/accessibility.md) | What was checked, and what does not work |
 | [Emergency view](docs/emergency.md) | Weather, nets, repeaters, simplex range and a printable radio plan on one screen |
-| [Offline](docs/offline.md) | What still works without the Internet, and how old data is shown |
+| [Offline](docs/offline.md) | Saved map areas, what still works without the Internet, and how old data is shown |
 | [Repeater reach](docs/reach.md) | Which 2 m and 70 cm repeaters you can probably use |
 | [Moon and meteors](docs/astro.md) | Moonbounce windows and meteor showers |
 | [Password login](docs/access.md) | Needed before any other device can open the map |
@@ -157,7 +157,8 @@ What other services receive, besides your network address:
 | Weather services, and NOAA for the lightning alert | Your location rounded to about 10 km. The National Weather Service uses it to find your forecast zone and office. The emergency view also sends your zones. Rounding can pick a neighbouring zone; correct it under **Setup**, **Severe weather**. |
 | Spotting services | Your callsign and grid square |
 | WSPR.live, for the path planner if you turn on its reports | The areas around your 4-character grid square and around the place you choose |
-| Map, font, lightning and smoke image servers | The area you are viewing, straight from your browser, and the address of this page. Over Tailscale that is the full name of the computer and your tailnet |
+| OpenFreeMap, only when you press **Save area** | The area you save, with its centre rounded to 0.1 degree |
+| Map, lightning and smoke image servers | The area you are viewing, straight from your browser, and the address of this page. Over Tailscale that is the full name of the computer and your tailnet |
 | AWS Terrain Tiles, for VHF/UHF coverage and simplex range | The map squares around your station, each roughly 60 km wide |
 | AWS Terrain Tiles, for repeater reach and the emergency view | A fixed block of squares around yours, each roughly 15 km wide |
 | adsb.lol and OpenSky, for aircraft | The middle of the map you are viewing, rounded to 1 degree |
